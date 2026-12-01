@@ -302,6 +302,8 @@ private fun modelDetail(model: CloudModelInfo, usage: ModelUsageRecord?): String
 @Composable
 private fun ModelRow(label: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
     val p = palette
+    // On lime the page's ink is pale at night; the lime tile's own ink is dark in every theme.
+    val ink = if (selected) p.onTileHighlight else p.ink
     Row(
         Modifier
             .fillMaxWidth()
@@ -317,7 +319,7 @@ private fun ModelRow(label: String, detail: String?, selected: Boolean, onClick:
                 label,
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = TabularFigures),
                 fontWeight = FontWeight.Bold,
-                color = p.ink,
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -325,7 +327,7 @@ private fun ModelRow(label: String, detail: String?, selected: Boolean, onClick:
                 Text(
                     it,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) p.ink else p.muted,
+                    color = if (selected) ink else p.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -336,7 +338,7 @@ private fun ModelRow(label: String, detail: String?, selected: Boolean, onClick:
                 "In use ✓",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = p.ink,
+                color = ink,
                 modifier = Modifier.padding(start = 8.dp),
             )
         }

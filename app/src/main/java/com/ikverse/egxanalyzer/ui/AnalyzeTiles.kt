@@ -445,12 +445,19 @@ internal fun CallsForTile(appState: AppState, onPick: () -> Unit, locked: Boolea
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = TabularFigures),
         )
         if (!locked) {
-            Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-                Text("Pick a day", style = MaterialTheme.typography.labelLarge)
+            // Wraps whole: in a half-width tile on the cover screen the second link drops under the
+            // first instead of being squeezed into what the first leaves over, a word a line.
+            FlowRow(
+                Modifier.padding(top = Space.s),
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                Text("Pick a day", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 if (!next) {
                     Text(
                         "Use next trading day",
                         style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
                         modifier = Modifier.clickable(role = Role.Button) { appState.selectAnalysisMode(AnalysisMode.NEXT_DAY) },
                     )
                 }
@@ -472,7 +479,7 @@ internal fun ModelTile(
     val info = appState.availableModels.firstOrNull { it.id == config.model }
     val suitability = info?.let { ModelSuitabilityRules.capabilitiesOf(it).suitability }
     Tile(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = if (locked) 0.6f else 1f }, tone = TileTone.TILE2) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
             Column(Modifier.weight(1f)) {
                 Text("Read by", style = MaterialTheme.typography.titleSmall)
                 if (locked) LockedNote()

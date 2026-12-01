@@ -4,6 +4,14 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## [5.9.3] — 2026-12-01
+
+- **Fixed: the model in use couldn't be read in the dark theme.** In Settings → Reader, the highlighted model's name is now dark on lime.
+- **Fixed: "Use next trading day" broke a word a line on the cover screen.** It now drops under "Pick a day" in one piece.
+- **Fixed: a long model name ran into the Change button** on Analyze. It now stops short of the button.
+
+---
+
 ## [5.9.2] — 2026-11-23
 
 - **Fixed: pressing Analyze again didn't pick up new messages.** If the app had been left open since an earlier run, it sent the same messages again. It now reads your selected chats every time you press Analyze. Cards an earlier run already read still aren't paid for twice, and anything you added by hand stays.
