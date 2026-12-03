@@ -77,7 +77,7 @@ internal fun AskAiButton(
     // the sparkle while the request is out.
     val p = palette
     val filled = look == AiLook.Filled
-    val content = if (filled) p.tile2 else p.ink
+    val content = if (filled) askAiWords(p) else p.ink
     val press = remember { MutableInteractionSource() }
     Row(
         modifier
@@ -119,6 +119,15 @@ internal fun AskAiButton(
         )
     }
 }
+
+/**
+ * The words on a filled [AskAiButton], which sits on the page's ink.
+ *
+ * The lilac tile's fill, not the lilac accent: by day they are the same pale lilac on navy, and
+ * at night the ink is near white, where the accent was 1.2:1 and the tile's deep fill is not.
+ * `PaletteContrastTest` measures the pair.
+ */
+internal fun askAiWords(p: com.ikverse.egxanalyzer.ui.theme.AppPalette): Color = p.tileTwo
 
 private val OutlineWidth: Dp = 1.dp
 

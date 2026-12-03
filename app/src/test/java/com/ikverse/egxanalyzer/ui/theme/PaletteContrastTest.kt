@@ -90,6 +90,20 @@ class PaletteContrastTest {
 
     /** The fill each tone draws, as `tileColors` gives it. */
     /**
+     * The filled Ask AI button: lilac words on the page's ink. Reported from the Fold on
+     * 2026-12-03, where the pale lilac sat on the dark theme's near-white ink at 1.2:1.
+     */
+    @Test
+    fun `the Ask AI button's words hold on its capsule`() {
+        val f = Failures()
+        palettes.forEach { (name, p) ->
+            val fg = com.ikverse.egxanalyzer.ui.askAiWords(p)
+            f.check("$name Ask AI words on ink (${hex(fg)} on ${hex(p.ink)})", fg, p.ink, 4.5, contrast(fg, p.ink))
+        }
+        f.assertNone()
+    }
+
+    /**
      * The stock sheet's chart tile is not one of the kit's tones: navy in the light theme and the
      * raised card at night, with a lime and a coral that have to read on both.
      */
