@@ -104,6 +104,14 @@ data class AppPalette(
     val tileOne: Color = tile1,
     /** Text on [tileOne]. */
     val onTileOne: Color = onTile,
+    /**
+     * A paler tile 1, for the Portfolio's "Closest to a level" tile alone: the owner asked for a
+     * lighter yellow there on 2026-12-03 and for sunflower to stay as it is everywhere else. At
+     * night it is tile 1's own deep fill.
+     */
+    val tileOneSoft: Color = tileOne,
+    /** Text on [tileOneSoft]. */
+    val onTileOneSoft: Color = onTileOne,
     /** Tile 2's fill. */
     val tileTwo: Color = tile2,
     /** Text on [tileTwo]. */
@@ -158,6 +166,7 @@ internal val LightPalette = AppPalette(
     tileInk = Color(0xFF1A2238),
     tileHero = Color(0xFF3B3F8F),
     tileHighlight = Color(0xFFBFE0DA),
+    tileOneSoft = Color(0xFFFFE78F),
     tileThree = Color(0xFFC9E0F0),
 )
 

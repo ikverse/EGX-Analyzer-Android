@@ -562,6 +562,8 @@ private fun ColumnScope.BookTiles(appState: AppState, positions: List<PositionVi
     val movers = remember(held, quotes) {
         bookMovers(held, quotes.mapNotNull { q -> q.on?.let { TickerMove(q.ticker, q.changePercent, it) } })
     }
+    // The price beside each mover, as the strip prints it, so a refresh is seen to move the row.
+    val prices = remember(quotes) { quotes.associate { it.ticker to it.price } }
     val levels = remember(positions) { closestLevels(positions) }
     val dividends = remember(appState.dividends, held, today) { heldDividends(appState.dividends.dividends, held, today) }
     val drag = remember(positions) { biggestDrag(positions) }
@@ -571,10 +573,10 @@ private fun ColumnScope.BookTiles(appState: AppState, positions: List<PositionVi
     }
     TilePair(
         left = movers?.gainers?.takeIf { it.isNotEmpty() }?.let { list ->
-            { m -> MoversTile("Gainers", movers.date, list, openTrade, m.popIn(2)) }
+            { m -> MoversTile("Gainers", movers.date, today, list, prices, openTrade, m.popIn(2)) }
         },
         right = movers?.losers?.takeIf { it.isNotEmpty() }?.let { list ->
-            { m -> MoversTile("Losers", movers.date, list, openTrade, m.popIn(3)) }
+            { m -> MoversTile("Losers", movers.date, today, list, prices, openTrade, m.popIn(3)) }
         },
     )
     TilePair(
@@ -619,11 +621,21 @@ private fun TilePair(left: (@Composable (Modifier) -> Unit)?, right: (@Composabl
     }
 }
 
+/**
+ * The quiet text of a small tile: the page's muted grey on the plain card, and the tile's own text
+ * colour on a coloured one, where the grey is tuned for neither the pale fills nor the deep ones.
+ */
+@Composable
+private fun quietOnTile(): Color {
+    val content = LocalContentColor.current
+    return if (content == palette.ink) palette.muted else content
+}
+
 private val SmallTilePadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
 @Composable
 private fun SmallTileTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.labelLarge, color = quietOnTile(), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** One line of a small tile: a name, an optional quiet word after it, and a figure at the right. */
@@ -647,7 +659,7 @@ private fun SmallTileRow(
         Text(
             note.orEmpty(),
             style = MaterialTheme.typography.labelSmall,
-            color = palette.muted,
+            color = quietOnTile(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
@@ -661,20 +673,27 @@ private fun SmallTileRow(
     }
 }
 
-/** The open trades that moved most one way on the newest session. A row opens its trade. */
+/**
+ * The open trades that moved most one way on the newest session: each stock's price and its move
+ * from the close before. "today" while that session is today's, its date otherwise, so a Friday
+ * does not call Thursday's moves today's. A row opens its trade.
+ */
 @Composable
 private fun MoversTile(
     word: String,
     date: LocalDate,
+    today: LocalDate,
     moves: List<TickerMove>,
+    prices: Map<String, String>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Tile(modifier, contentPadding = SmallTilePadding) {
-        SmallTileTitle("$word · ${shortDate(date)}")
+        SmallTileTitle(if (date == today) "$word today" else "$word · ${shortDate(date)}")
         moves.forEach { move ->
             SmallTileRow(
                 name = move.ticker,
+                note = prices[move.ticker],
                 figure = formatPercent(move.changePercent),
                 figureColor = PriceRole.forReturn(move.changePercent),
                 onClick = { onOpen(move.ticker) },
@@ -690,11 +709,12 @@ private fun MoversTile(
  */
 @Composable
 private fun LevelsTile(levels: List<LevelReach>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    val p = palette
-    Tile(modifier, contentPadding = SmallTilePadding) {
+    val signals = tileSignals(TileTone.TILE1_SOFT)
+    Tile(modifier, tone = TileTone.TILE1_SOFT, contentPadding = SmallTilePadding) {
+        val track = LocalContentColor.current.copy(alpha = 0.18f)
         SmallTileTitle("Closest to a level")
         levels.forEach { reach ->
-            val tone = if (reach.level.isStop) p.loss else p.gain
+            val tone = if (reach.level.isStop) signals.loss else signals.gain
             SmallTileRow(
                 name = reach.view.ticker,
                 note = reach.level.label,
@@ -709,6 +729,7 @@ private fun LevelsTile(levels: List<LevelReach>, onOpen: (String) -> Unit, modif
                     contentDescription = "${reach.view.ticker} is ${formatPercent(reach.distancePercent, signed = false)} from its ${reach.level.label}"
                 },
                 fill = tone,
+                track = track,
                 height = 5.dp,
             )
         }
@@ -723,7 +744,7 @@ private fun LevelsTile(levels: List<LevelReach>, onOpen: (String) -> Unit, modif
 @Composable
 private fun HeldDividendsTile(dividends: List<Dividend>, modifier: Modifier = Modifier) {
     val openStock = LocalOpenStock.current
-    Tile(modifier, contentPadding = SmallTilePadding) {
+    Tile(modifier, tone = TileTone.TILE3, contentPadding = SmallTilePadding) {
         SmallTileTitle("Dividends coming")
         dividends.forEach { d ->
             SmallTileRow(
@@ -740,7 +761,7 @@ private fun HeldDividendsTile(dividends: List<Dividend>, modifier: Modifier = Mo
                     d.paymentDay?.let { "paid ${AppDates.DayMonth.format(it)}" },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
-                color = palette.muted,
+                color = quietOnTile(),
                 maxLines = 2,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
@@ -751,14 +772,15 @@ private fun HeldDividendsTile(dividends: List<Dividend>, modifier: Modifier = Mo
 /** The losing trades that weigh most on the average, across the row, and the average without them. */
 @Composable
 private fun DragTile(drag: BookDrag, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    Tile(modifier.fillMaxWidth(), contentPadding = SmallTilePadding) {
+    val signals = tileSignals(TileTone.TILE2)
+    Tile(modifier.fillMaxWidth(), tone = TileTone.TILE2, contentPadding = SmallTilePadding) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SmallTileTitle("Biggest drag") }
             drag.averageWithout?.let {
                 Text(
                     "without them ${formatPercent(it)}",
                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = TabularFigures),
-                    color = palette.muted,
+                    color = quietOnTile(),
                     maxLines = 1,
                 )
             }
@@ -769,7 +791,8 @@ private fun DragTile(drag: BookDrag, onOpen: (String) -> Unit, modifier: Modifie
                     SmallTileRow(
                         name = view.ticker,
                         figure = formatPercent(view.returnPct),
-                        figureColor = PriceRole.forReturn(view.returnPct),
+                        // Every row here is a loss: the drag is the trades below zero.
+                        figureColor = signals.loss,
                         onClick = { onOpen(view.position.id) },
                         onClickLabel = "Open this trade",
                     )

@@ -62,6 +62,7 @@ class PaletteContrastTest {
             need("onTileHighlight", p.onTileHighlight, "tileHighlight", p.tileHighlight)
             need("onTileAlert", p.onTileAlert, "tileAlert", p.tileAlert)
             need("onTileOne", p.onTileOne, "tileOne", p.tileOne)
+            need("onTileOneSoft", p.onTileOneSoft, "tileOneSoft", p.tileOneSoft)
             need("onTileTwo", p.onTileTwo, "tileTwo", p.tileTwo)
             need("onTileThree", p.onTileThree, "tileThree", p.tileThree)
             need("onTileBookFlat", p.onTileBookFlat, "tileBookFlat", p.tileBookFlat)

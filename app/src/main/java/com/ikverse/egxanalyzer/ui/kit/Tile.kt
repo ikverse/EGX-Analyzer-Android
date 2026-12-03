@@ -23,7 +23,7 @@ import com.ikverse.egxanalyzer.ui.theme.AppPalette
 import com.ikverse.egxanalyzer.ui.theme.palette
 
 /** Which fill a [Tile] takes. Each names the palette colour and what is drawn on it. */
-enum class TileTone { CARD, INK, HERO, HIGHLIGHT, ALERT, TILE1, TILE2, TILE3, BOOK_UP, BOOK_FLAT, BOOK_DOWN }
+enum class TileTone { CARD, INK, HERO, HIGHLIGHT, ALERT, TILE1, TILE1_SOFT, TILE2, TILE3, BOOK_UP, BOOK_FLAT, BOOK_DOWN }
 
 /** The fill and the content colour of [tone] in the palette in force. */
 @Composable
@@ -36,6 +36,7 @@ fun tileColors(tone: TileTone): Pair<Color, Color> {
         TileTone.HIGHLIGHT -> p.tileHighlight to p.onTileHighlight
         TileTone.ALERT -> p.tileAlert to p.onTileAlert
         TileTone.TILE1 -> p.tileOne to p.onTileOne
+        TileTone.TILE1_SOFT -> p.tileOneSoft to p.onTileOneSoft
         TileTone.TILE2 -> p.tileTwo to p.onTileTwo
         TileTone.TILE3 -> p.tileThree to p.onTileThree
         TileTone.BOOK_UP -> p.bookUp to Color.White
@@ -52,6 +53,7 @@ internal fun tileFill(p: AppPalette, tone: TileTone): Color = when (tone) {
     TileTone.HIGHLIGHT -> p.tileHighlight
     TileTone.ALERT -> p.tileAlert
     TileTone.TILE1 -> p.tileOne
+    TileTone.TILE1_SOFT -> p.tileOneSoft
     TileTone.TILE2 -> p.tileTwo
     TileTone.TILE3 -> p.tileThree
     TileTone.BOOK_UP -> p.bookUp
@@ -84,12 +86,14 @@ internal fun tileSignalsFor(p: AppPalette, tone: TileTone): TileSignals {
     val darkTheme = p.ink.luminance() > 0.5f
     val onPale = when {
         deep -> if (darkTheme) OnDeepFill else OnDarkFill
-        fill > 0.8f -> OnPaleFill
+        // Lime alone. The pale yellow is 0.80 and the plain green is 4.4:1 on it, so it takes the
+        // deeper pair with the other pastels.
+        fill > 0.82f -> OnPaleFill
         else -> OnPastelFill
     }
     return when (tone) {
         TileTone.CARD -> TileSignals(p.gain, p.loss, p.heroInk)
-        TileTone.INK, TileTone.HIGHLIGHT, TileTone.TILE1, TileTone.TILE2, TileTone.TILE3, TileTone.BOOK_FLAT -> onPale
+        TileTone.INK, TileTone.HIGHLIGHT, TileTone.TILE1, TileTone.TILE1_SOFT, TileTone.TILE2, TileTone.TILE3, TileTone.BOOK_FLAT -> onPale
         // On coral neither red nor green holds in either theme, so all three are its own text.
         TileTone.ALERT -> TileSignals(p.onTileAlert, p.onTileAlert, p.onTileAlert)
         TileTone.HERO -> TileSignals(p.highlight, p.tile1, Color.White)

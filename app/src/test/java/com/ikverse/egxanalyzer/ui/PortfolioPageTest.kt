@@ -323,8 +323,10 @@ class PortfolioPageTest {
             ),
         )
         show(FoldPosture.Cover, state)
-        compose.onNodeWithText("Gainers ·", substring = true).assertExists()
-        compose.onNodeWithText("Losers ·", substring = true).assertExists()
+        compose.onNodeWithText("Gainers today").assertExists()
+        // The price beside the mover, as the strip prints it.
+        compose.onNodeWithText("82.40").assertExists()
+        compose.onNodeWithText("Losers today").assertExists()
         compose.onNodeWithText("+2.1%").assertExists()
         compose.onNodeWithText("+4.3%").assertDoesNotExist()
         compose.onNodeWithText("Closest to a level").assertExists()
@@ -341,7 +343,7 @@ class PortfolioPageTest {
     @Test
     fun `quotes with no session date and no dividends leave only the tiles that have something to say`() {
         show(FoldPosture.Cover)
-        compose.onNodeWithText("Gainers ·", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Gainers", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Dividends coming").assertDoesNotExist()
         compose.onNodeWithText("Closest to a level").assertExists()
     }

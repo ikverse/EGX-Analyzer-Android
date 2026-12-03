@@ -4,6 +4,13 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## [5.10.1] — 2026-12-03
+
+- **Portfolio: three of the new tiles are coloured.** Closest to a level is a pale yellow, Dividends coming is sky and Biggest drag is lilac.
+- **Portfolio: Gainers and Losers show each stock's price** beside its move from the previous close, and say "today" when the moves are today's.
+
+---
+
 ## [5.10.0] — 2026-12-03
 
 - **Portfolio: new tiles about your open trades**, and the headline figure follows the chosen range.
