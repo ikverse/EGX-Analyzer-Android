@@ -2,6 +2,7 @@ package com.ikverse.egxanalyzer.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -75,6 +76,9 @@ class PortfolioPageTest {
         }
     }
 
+    /** A trade's row in the unfolded table - the small tiles beside it name the same tickers. */
+    private fun tableRow(ticker: String) = compose.onNode(hasText(ticker) and hasText("paid"))
+
     @Test
     fun `the cover screen shows the record and the open trades`() {
         show(FoldPosture.Cover)
@@ -113,7 +117,7 @@ class PortfolioPageTest {
     fun `unfolded, pressing a trade opens it beside the table`() {
         val state = FakeAppState(portfolio = portfolio)
         show(FoldPosture.Unfolded, state)
-        compose.onNodeWithText("COMI").performScrollTo().performClick()
+        tableRow("COMI").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(comi.position.id, state.pages.portfolioSelectedTrade.value)
         compose.onNodeWithText("since you bought", substring = true).assertExists()
@@ -215,9 +219,9 @@ class PortfolioPageTest {
     @Config(qualifiers = "w750dp-h891dp")
     fun `the scope chips filter the table`() {
         show(FoldPosture.Unfolded, doneState())
-        compose.onNodeWithText("COMI").assertExists()
+        tableRow("COMI").assertExists()
         compose.onNodeWithText("Finished 4").performClick()
-        compose.onNodeWithText("COMI").assertDoesNotExist()
+        tableRow("COMI").assertDoesNotExist()
         compose.onNodeWithText("SWDY").assertExists()
     }
 
@@ -299,5 +303,59 @@ class PortfolioPageTest {
         show(FoldPosture.Cover, state)
         compose.waitForIdle()
         assertEquals(1, state.positions)
+    }
+
+    @Test
+    fun `the page's small tiles are about the open trades and nothing of the market's is left`() {
+        val today = LocalDate.now(com.ikverse.egxanalyzer.model.ScheduleClock.ZONE)
+        val state = FakeAppState(
+            portfolio = portfolio,
+            tapeQuotes = listOf(
+                com.ikverse.egxanalyzer.ui.kit.TapeQuote("COMI", "82.40", 2.1, today),
+                com.ikverse.egxanalyzer.ui.kit.TapeQuote("ABUK", "65.50", -1.9, today),
+                // Not held, so not one of the book's movers however far it went.
+                com.ikverse.egxanalyzer.ui.kit.TapeQuote("FWRY", "9.87", 4.3, today),
+            ),
+            dividends = com.ikverse.egxanalyzer.model.DividendRecord(
+                dividends = listOf(
+                    com.ikverse.egxanalyzer.model.Dividend("COMI", 2.5, lastCumDay = today.plusDays(5), paymentDay = today.plusDays(9)),
+                ),
+            ),
+        )
+        show(FoldPosture.Cover, state)
+        compose.onNodeWithText("Gainers ·", substring = true).assertExists()
+        compose.onNodeWithText("Losers ·", substring = true).assertExists()
+        compose.onNodeWithText("+2.1%").assertExists()
+        compose.onNodeWithText("+4.3%").assertDoesNotExist()
+        compose.onNodeWithText("Closest to a level").assertExists()
+        compose.onNodeWithContentDescription("ABUK is 1.2% from its stop").assertExists()
+        compose.onNodeWithText("Dividends coming").assertExists()
+        compose.onNodeWithText("EGP 2.50").assertExists()
+        // ABUK is the one losing trade; COMI is what is left without it.
+        compose.onNodeWithText("Biggest drag").assertExists()
+        compose.onNodeWithText("without them +8.1%").assertExists()
+        compose.onNodeWithText("Best source").assertDoesNotExist()
+        compose.onNodeWithText("AI's last read", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `quotes with no session date and no dividends leave only the tiles that have something to say`() {
+        show(FoldPosture.Cover)
+        compose.onNodeWithText("Gainers ·", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Dividends coming").assertDoesNotExist()
+        compose.onNodeWithText("Closest to a level").assertExists()
+    }
+
+    @Test
+    fun `the hero's figure is the line's move over the range and the all-time average is named`() {
+        val index = recent.map { com.ikverse.egxanalyzer.model.IndexPoint(it.date, 1.0) }
+        val withAverage = portfolio.copy(stats = portfolio.stats.copy(averageReturnPct = -0.8))
+        show(FoldPosture.Cover, FakeAppState(portfolio = withAverage, returnByDay = recent, indexByDay = index))
+        compose.onNodeWithText("Your trades over 1M").assertExists()
+        // The line ran 3, 2, 1.
+        compose.onNodeWithText("-2%").assertExists()
+        compose.onNodeWithText("-0.8%").assertExists()
+        compose.onNodeWithText("avg, all time").assertExists()
+        compose.onNodeWithText("Your trades so far").assertDoesNotExist()
     }
 }

@@ -1457,7 +1457,7 @@ class LiveAppState(
                 lastMove(localDataStore.sessionsFrom(ticker, from))?.let { move ->
                     // The app's own price format, which is the same digits whatever the phone's
                     // language - "%.2f" followed the locale and drew Arabic-Indic digits.
-                    TapeQuote(ticker, formatPrice(move.close), move.changePercent)
+                    TapeQuote(ticker, formatPrice(move.close), move.changePercent, move.date)
                 }
             }
         }

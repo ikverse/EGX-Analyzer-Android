@@ -47,7 +47,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.ikverse.egxanalyzer.model.BookDrag
+import com.ikverse.egxanalyzer.model.BookMovers
 import com.ikverse.egxanalyzer.model.DayBar
+import com.ikverse.egxanalyzer.model.Dividend
+import com.ikverse.egxanalyzer.model.LevelReach
+import com.ikverse.egxanalyzer.model.TickerMove
+import com.ikverse.egxanalyzer.model.biggestDrag
+import com.ikverse.egxanalyzer.model.bookMove
+import com.ikverse.egxanalyzer.model.bookMovers
+import com.ikverse.egxanalyzer.model.closestLevels
+import com.ikverse.egxanalyzer.model.heldDividends
+import com.ikverse.egxanalyzer.ui.kit.KitProgress
 import com.ikverse.egxanalyzer.model.DayPoint
 import com.ikverse.egxanalyzer.model.bookDayLine
 import com.ikverse.egxanalyzer.model.dayLine
@@ -55,8 +67,6 @@ import com.ikverse.egxanalyzer.model.marketAlongDay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import com.ikverse.egxanalyzer.model.DayEventKind
-import com.ikverse.egxanalyzer.model.EventTone
 import com.ikverse.egxanalyzer.model.NeedReason
 import com.ikverse.egxanalyzer.model.NeedsYouItem
 import com.ikverse.egxanalyzer.model.Portfolio
@@ -64,9 +74,7 @@ import com.ikverse.egxanalyzer.model.PositionView
 import com.ikverse.egxanalyzer.model.ReturnPoint
 import com.ikverse.egxanalyzer.model.ReturnRange
 import com.ikverse.egxanalyzer.model.ScheduleClock
-import com.ikverse.egxanalyzer.model.StockOpinion
 import com.ikverse.egxanalyzer.model.needsYou
-import com.ikverse.egxanalyzer.model.opinionId
 import com.ikverse.egxanalyzer.model.targetPath
 import com.ikverse.egxanalyzer.model.weeklyHitRates
 import com.ikverse.egxanalyzer.model.within
@@ -76,7 +84,6 @@ import com.ikverse.egxanalyzer.model.PositionStatus
 import com.ikverse.egxanalyzer.ui.kit.TileSignals
 import com.ikverse.egxanalyzer.ui.kit.tileSignals
 import androidx.compose.ui.graphics.Color
-import com.ikverse.egxanalyzer.ui.kit.BreadthBar
 import com.ikverse.egxanalyzer.ui.kit.ButtonKind
 import com.ikverse.egxanalyzer.ui.kit.ButtonSize
 import com.ikverse.egxanalyzer.ui.kit.Kit
@@ -92,8 +99,12 @@ import java.time.LocalDate
 
 /**
  * The top of the Portfolio page: how your trades have done, which of them are late, and - unless
- * [compact] - how the market moved, the best source, the AI's last read and the feed. The trades
+ * [compact] - the small tiles about the open trades (the session's movers among them, the ones
+ * closest to a level, dividends coming, the biggest drag on the average) and the feed. The trades
  * themselves follow, drawn by the screen.
+ *
+ * Nothing here is about the market at large or the sources: the session's breadth, the best source
+ * and the AI's last read were here until 2026-12-03 and are Home's and Insights' alone now.
  *
  * Every figure is a percentage. No trade size is recorded, so nothing here is money; averages weight
  * every trade the same, as "Your record" always has.
@@ -127,23 +138,24 @@ internal fun ColumnScope.PortfolioRecord(
         oneLine = false,
         modifier = Modifier.popIn(1),
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Kit.TileGap)) {
-        TodayTile(appState, Modifier.weight(1f).popIn(2))
-        BestSourceTile(appState, Modifier.weight(1f).popIn(3))
-    }
-    AiReadTile(appState, positions, Modifier.popIn(4))
+    BookTiles(appState, positions, today)
     FeedFooter(appState)
 }
 
 /**
- * The cobalt tile: what a trade has made on average, set beside what the EGX30 did over the range
- * the chart shows, then the return line by day and how many trades are open, won and lost.
+ * The cobalt tile: how far the trades' line moved over the range the chart shows, set beside what
+ * the EGX30 did over the same days, then the two lines, and how many trades are open, won and lost.
  *
- * The two figures are not like for like and the caption does not pretend they are: the average is
- * per trade, and the index's move is over the chart's days, which is the only figure of the market's
- * the app keeps. Naming the range is what keeps the comparison honest.
+ * The figure follows the range control since 2026-12-03. It used to be the all-time average per
+ * trade whatever the range, beside an index move that did follow it - two figures that were not
+ * like for like, reported from the owner's phone as a number that made no sense. The all-time
+ * average is still here, named, as the fourth of the counts. With no line to measure (fewer than
+ * two points) the tile falls back to that average and says which it is.
  *
- * [compact] is the book list's and tabletop's: no chart and no range control, the counts on one line.
+ * The tile is about a fifth shorter than it was, the chart giving up most of it.
+ *
+ * [compact] is the book list's and tabletop's: no chart and no range control, the counts on one
+ * line, and the all-time average as its figure - there is no range on show for it to follow.
  */
 @Composable
 private fun HeroTile(
@@ -175,18 +187,29 @@ private fun HeroTile(
         if (isDay) day?.let { marketAlongDay(it.book, it.index) }.orEmpty() else marketAlong(shown, index)
     }
     val (won, lost) = remember(portfolio) { wonLost(portfolio.positions) }
+    // What the line did over the range: on 1D its last point is already "since the open".
+    val lead = when {
+        compact -> null
+        isDay -> shown.takeIf { it.size >= 2 }?.last()?.averageReturnPct
+        else -> bookMove(shown)
+    }
     Tile(
         modifier = modifier.fillMaxWidth().then(if (height != null && !compact) Modifier.height(height) else Modifier),
         tone = TileTone.HERO,
-        contentPadding = PaddingValues(vertical = 18.dp),
+        contentPadding = PaddingValues(vertical = if (compact) 18.dp else 14.dp),
     ) {
         Text(
-            "Your trades so far",
+            when {
+                lead == null -> "Your trades so far"
+                isDay -> "Your open trades today"
+                range == ReturnRange.ALL -> "Your trades, all time"
+                else -> "Your trades over ${range.label}"
+            },
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
         Text(
-            formatPercent(stats.averageReturnPct),
+            formatPercent(lead ?: stats.averageReturnPct),
             style = (if (compact) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge)
                 .copy(fontFamily = TabularFigures),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
@@ -196,11 +219,15 @@ private fun HeroTile(
             isDay -> market.last().second
             else -> indexMove(shown, index)
         }
-        Text(
-            "average per trade" + (move?.let { " · EGX30 did ${formatPercent(it)} over ${range.label}" } ?: ""),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
+        val index = move?.let { "EGX30 did ${formatPercent(it)} over ${range.label}" }
+        val caption = when {
+            compact -> "average per trade" + (index?.let { " · $it" } ?: "")
+            lead == null -> "average per trade, all time"
+            else -> listOfNotNull("since the open".takeIf { isDay }, index).joinToString(" · ")
+        }
+        if (caption.isNotEmpty()) {
+            Text(caption, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp))
+        }
         if (compact) {
             Text(
                 "$won won · $lost lost · ${stats.openCount} open",
@@ -214,27 +241,18 @@ private fun HeroTile(
             market,
             Modifier
                 .fillMaxWidth()
-                .then(if (height != null) Modifier.weight(1f) else Modifier.height(96.dp))
-                .padding(top = 12.dp),
+                .then(if (height != null) Modifier.weight(1f) else Modifier.height(60.dp))
+                .padding(top = 8.dp),
             key = range,
             unit = if (isDay) "five-minute bars" else "days",
         )
         if (market.isNotEmpty()) ChartLegend()
-        // 1D is a different measure from the other ranges, so the tile says which.
-        if (isDay && shown.size >= 2) {
-            Text(
-                "Open trades through the newest session: ${formatPercent(shown.last().averageReturnPct)} since the open",
-                style = MaterialTheme.typography.bodySmall,
-                color = p.onHero.copy(alpha = 0.85f),
-                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 6.dp),
-            )
-        }
         SegmentedControl(
             options = ReturnRange.entries,
             selected = range,
             onSelect = { range = it },
             label = ReturnRange::label,
-            modifier = Modifier.padding(horizontal = 14.dp).padding(top = 10.dp).fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = 14.dp).padding(top = 8.dp).fillMaxWidth(),
         )
         if (shown.isEmpty()) {
             Text(
@@ -248,10 +266,14 @@ private fun HeroTile(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             )
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp)) {
-            HeroCount(stats.openCount, "open now", Modifier.weight(1f))
-            HeroCount(won, "won", Modifier.weight(1f))
-            HeroCount(lost, "lost", Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp)) {
+            HeroCount(stats.openCount.toString(), "open now", Modifier.weight(1f))
+            HeroCount(won.toString(), "won", Modifier.weight(1f))
+            HeroCount(lost.toString(), "lost", Modifier.weight(1f))
+            // The all-time average per trade, once the figure above is the range's and not this.
+            if (lead != null && stats.averageReturnPct != null) {
+                HeroCount(formatPercent(stats.averageReturnPct), "avg, all time", Modifier.weight(1.3f))
+            }
         }
     }
 }
@@ -281,9 +303,9 @@ private fun rememberBookDay(appState: AppState, tickers: List<String>, wanted: B
 }
 
 @Composable
-private fun HeroCount(value: Int, label: String, modifier: Modifier = Modifier) {
+private fun HeroCount(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(value.toString(), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = TabularFigures))
+        Text(value, maxLines = 1, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = TabularFigures))
         Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -379,7 +401,7 @@ internal fun marketAlong(shown: List<ReturnPoint>, index: List<IndexPoint>): Lis
 private fun ChartLegend() {
     val p = palette
     Row(
-        Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
+        Modifier.padding(horizontal = 20.dp).padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -523,107 +545,236 @@ internal fun BestWorstTile(stats: PortfolioStats, modifier: Modifier = Modifier)
     }
 }
 
-/** The ink tile: how the market split, and what the day did to the calls. */
-@Composable
-private fun TodayTile(appState: AppState, modifier: Modifier = Modifier) {
-    val breadth = appState.marketBreadth
-    val digest = appState.sessionDigest
-    val hits = digest?.events?.count { it.kind.tone == EventTone.GAIN } ?: 0
-    val stops = digest?.events?.count { it.kind == DayEventKind.TRADE_STOPPED || it.kind == DayEventKind.CALL_STOPPED || it.kind == DayEventKind.TRADE_STOPPED_AFTER_TARGET1 || it.kind == DayEventKind.CALL_STOPPED_AFTER_TARGET1 } ?: 0
-    Tile(modifier = modifier.heightIn(min = 170.dp), tone = TileTone.INK) {
-        Text(
-            breadth?.let { "Session · ${shortDate(it.date)}" } ?: "Today",
-            style = MaterialTheme.typography.titleSmall,
-            color = LocalContentColor.current.copy(alpha = 0.75f),
-        )
-        if (breadth != null) {
-            Text(
-                "${breadth.up}↑ ${breadth.flat}· ${breadth.down}↓",
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = TabularFigures),
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            BreadthBar(breadth.up, breadth.flat, breadth.down, Modifier.padding(top = 8.dp), tone = TileTone.INK)
-            Text(
-                "of ${breadth.total} listings",
-                style = MaterialTheme.typography.bodySmall,
-                color = LocalContentColor.current.copy(alpha = 0.75f),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        } else {
-            Text("Breadth arrives after two sessions are stored.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-        }
-        Text(
-            "$hits ${if (hits == 1) "call" else "calls"} hit a target\n$stops stopped out",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-    }
-}
-
-/** The sunflower tile: the source whose calls reached a target most often. Opens Insights. */
-@Composable
-private fun BestSourceTile(appState: AppState, modifier: Modifier = Modifier) {
-    val best = remember(appState.performance) {
-        appState.performance.channels.filter { it.judged >= MinJudgedForBest && it.anyTargetRate != null }
-            .maxByOrNull { it.anyTargetRate!! }
-    }
-    Tile(
-        modifier = modifier.heightIn(min = 170.dp),
-        tone = TileTone.TILE1,
-        onClick = { appState.navigate(AppDestination.INSIGHTS) },
-        onClickLabel = "Open Insights",
-    ) {
-        Text("Best source", style = MaterialTheme.typography.titleSmall)
-        if (best == null) {
-            Text("Scored once a source has ${MinJudgedForBest} settled calls.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-        } else {
-            Text(best.channel, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-            Text(
-                formatPercent(best.anyTargetRate!!, signed = false),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = TabularFigures),
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text("of ${best.judged} calls hit a target", style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-private const val MinJudgedForBest = 5
-
 /**
- * The lilac tile: the newest saved Ask AI answer about a stock you hold. Both buttons open what is
- * already saved; nothing here can start a paid question.
+ * The small tiles under Needs you, all about the open trades: the session's gainers beside its
+ * losers, the trades closest to a level beside the dividends coming, and the biggest drag on the
+ * average across the page.
+ *
+ * A tile with nothing to say is absent, and its partner then takes the row; with neither, the row
+ * is not there. Compact on purpose - three rows each at most - because they sit above the trades
+ * themselves, which are what the page is for.
  */
 @Composable
-private fun AiReadTile(appState: AppState, positions: List<PositionView>, modifier: Modifier = Modifier) {
-    val newest = remember(appState.opinions, positions) {
-        positions.mapNotNull { view ->
-            val channel = view.position.channel ?: return@mapNotNull null
-            appState.opinions[opinionId(view.ticker, view.position.recommendationDate, channel)]?.let { view to it }
-        }.maxByOrNull { (_, opinion: StockOpinion) -> opinion.askedOn }
-    } ?: return
-    val (view, opinion) = newest
-    val openStock = LocalOpenStock.current
-    Tile(modifier = modifier.fillMaxWidth(), tone = TileTone.TILE2) {
-        Row(Modifier.fillMaxWidth()) {
-            Text("AI's last read · ${view.ticker}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text(shortDate(opinion.askedOn), style = MaterialTheme.typography.bodySmall)
-        }
+private fun ColumnScope.BookTiles(appState: AppState, positions: List<PositionView>, today: LocalDate) {
+    val open = remember(positions) { positions.filter { it.open } }
+    val held = remember(open) { open.map { it.ticker }.toSet() }
+    val quotes = appState.tapeQuotes
+    val movers = remember(held, quotes) {
+        bookMovers(held, quotes.mapNotNull { q -> q.on?.let { TickerMove(q.ticker, q.changePercent, it) } })
+    }
+    val levels = remember(positions) { closestLevels(positions) }
+    val dividends = remember(appState.dividends, held, today) { heldDividends(appState.dividends.dividends, held, today) }
+    val drag = remember(positions) { biggestDrag(positions) }
+    // A mover is a stock; the trade it opens is the open one on it, the first where there are two.
+    val openTrade: (String) -> Unit = { ticker ->
+        open.firstOrNull { it.ticker == ticker }?.let { appState.openPosition(it.position.id) }
+    }
+    TilePair(
+        left = movers?.gainers?.takeIf { it.isNotEmpty() }?.let { list ->
+            { m -> MoversTile("Gainers", movers.date, list, openTrade, m.popIn(2)) }
+        },
+        right = movers?.losers?.takeIf { it.isNotEmpty() }?.let { list ->
+            { m -> MoversTile("Losers", movers.date, list, openTrade, m.popIn(3)) }
+        },
+    )
+    TilePair(
+        left = levels.takeIf { it.isNotEmpty() }?.let { list ->
+            { m -> LevelsTile(list, { appState.openPosition(it) }, m.popIn(4)) }
+        },
+        right = dividends.takeIf { it.isNotEmpty() }?.let { list ->
+            { m -> HeldDividendsTile(list, m.popIn(5)) }
+        },
+    )
+    drag?.let { DragTile(it, { id -> appState.openPosition(id) }, Modifier.popIn(6)) }
+}
+
+/**
+ * Two small tiles side by side at one height, or whichever of them exists across the row.
+ *
+ * Unfolded they stack instead: the record is the narrow column there (two fifths of the page,
+ * about 280dp), and half of that is too little for a ticker, a level's name and a figure on a line.
+ *
+ * The shared height is an intrinsic, which is safe only because nothing a small tile draws is a
+ * `SubcomposeLayout` - text, rows and a bar. Keep it that way: see `AdaptivePanes` for what
+ * happened when a pane measured this way acquired a `BoxWithConstraints`.
+ */
+@Composable
+private fun TilePair(left: (@Composable (Modifier) -> Unit)?, right: (@Composable (Modifier) -> Unit)?) {
+    if (left == null && right == null) return
+    if (left == null || right == null) {
+        (left ?: right)!!(Modifier.fillMaxWidth())
+        return
+    }
+    if (com.ikverse.egxanalyzer.ui.kit.LocalFoldPosture.current is com.ikverse.egxanalyzer.model.FoldPosture.Unfolded) {
+        left(Modifier.fillMaxWidth())
+        right(Modifier.fillMaxWidth())
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(Kit.TileGap),
+    ) {
+        left(Modifier.weight(1f).fillMaxHeight())
+        right(Modifier.weight(1f).fillMaxHeight())
+    }
+}
+
+private val SmallTilePadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+
+@Composable
+private fun SmallTileTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** One line of a small tile: a name, an optional quiet word after it, and a figure at the right. */
+@Composable
+private fun SmallTileRow(
+    name: String,
+    figure: String,
+    figureColor: Color,
+    onClick: () -> Unit,
+    onClickLabel: String,
+    note: String? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 32.dp)
+            .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
         Text(
-            opinion.headline,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 4,
+            note.orEmpty(),
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.muted,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
         )
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KitButton(
-                "Read the answer",
-                onClick = { appState.openCall(view.position.id, NavStop(AppDestination.PORTFOLIO, positionId = view.position.id)) },
-                size = ButtonSize.SMALL,
+        Text(
+            figure,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = TabularFigures),
+            color = figureColor,
+            maxLines = 1,
+        )
+    }
+}
+
+/** The open trades that moved most one way on the newest session. A row opens its trade. */
+@Composable
+private fun MoversTile(
+    word: String,
+    date: LocalDate,
+    moves: List<TickerMove>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Tile(modifier, contentPadding = SmallTilePadding) {
+        SmallTileTitle("$word · ${shortDate(date)}")
+        moves.forEach { move ->
+            SmallTileRow(
+                name = move.ticker,
+                figure = formatPercent(move.changePercent),
+                figureColor = PriceRole.forReturn(move.changePercent),
+                onClick = { onOpen(move.ticker) },
+                onClickLabel = "Open this trade",
             )
-            KitButton("Open stock", onClick = { openStock(view.ticker) }, kind = ButtonKind.ON_TONE, size = ButtonSize.SMALL)
+        }
+    }
+}
+
+/**
+ * The open trades closest to a level: which level, how far the price still has to go, and a bar
+ * for how much of the way from the entry it has covered - green toward a target, red toward the stop.
+ */
+@Composable
+private fun LevelsTile(levels: List<LevelReach>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val p = palette
+    Tile(modifier, contentPadding = SmallTilePadding) {
+        SmallTileTitle("Closest to a level")
+        levels.forEach { reach ->
+            val tone = if (reach.level.isStop) p.loss else p.gain
+            SmallTileRow(
+                name = reach.view.ticker,
+                note = reach.level.label,
+                figure = formatPercent(reach.distancePercent, signed = false),
+                figureColor = tone,
+                onClick = { onOpen(reach.view.position.id) },
+                onClickLabel = "Open this trade",
+            )
+            KitProgress(
+                reach.progress,
+                Modifier.padding(bottom = 6.dp).semantics {
+                    contentDescription = "${reach.view.ticker} is ${formatPercent(reach.distancePercent, signed = false)} from its ${reach.level.label}"
+                },
+                fill = tone,
+                height = 5.dp,
+            )
+        }
+    }
+}
+
+/**
+ * Cash dividends coming on stocks held: pounds per share, the last day to buy and the day it is
+ * paid from. "~" marks a last day counted back from the payment day, as Home's tile does. A row
+ * opens the stock's sheet, which carries the announcement.
+ */
+@Composable
+private fun HeldDividendsTile(dividends: List<Dividend>, modifier: Modifier = Modifier) {
+    val openStock = LocalOpenStock.current
+    Tile(modifier, contentPadding = SmallTilePadding) {
+        SmallTileTitle("Dividends coming")
+        dividends.forEach { d ->
+            SmallTileRow(
+                name = d.code,
+                figure = d.amount?.let { "EGP " + String.format(java.util.Locale.US, "%.2f", it) } ?: Dash,
+                figureColor = LocalContentColor.current,
+                onClick = { openStock(d.code) },
+                onClickLabel = "Open ${d.code}",
+            )
+            val about = if (d.lastCumEstimated) "~" else ""
+            Text(
+                listOfNotNull(
+                    d.lastCumDay?.let { "buy by $about${AppDates.DayMonth.format(it)}" },
+                    d.paymentDay?.let { "paid ${AppDates.DayMonth.format(it)}" },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.muted,
+                maxLines = 2,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+    }
+}
+
+/** The losing trades that weigh most on the average, across the row, and the average without them. */
+@Composable
+private fun DragTile(drag: BookDrag, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    Tile(modifier.fillMaxWidth(), contentPadding = SmallTilePadding) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SmallTileTitle("Biggest drag") }
+            drag.averageWithout?.let {
+                Text(
+                    "without them ${formatPercent(it)}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = TabularFigures),
+                    color = palette.muted,
+                    maxLines = 1,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            drag.worst.forEach { view ->
+                Box(Modifier.weight(1f)) {
+                    SmallTileRow(
+                        name = view.ticker,
+                        figure = formatPercent(view.returnPct),
+                        figureColor = PriceRole.forReturn(view.returnPct),
+                        onClick = { onOpen(view.position.id) },
+                        onClickLabel = "Open this trade",
+                    )
+                }
+            }
         }
     }
 }

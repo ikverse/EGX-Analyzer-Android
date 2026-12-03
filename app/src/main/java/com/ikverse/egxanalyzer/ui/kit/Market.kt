@@ -61,7 +61,13 @@ fun LiveDot(live: Boolean, modifier: Modifier = Modifier, color: Color = palette
 }
 
 /** One stock on the [TickerTape]: its ticker, the last price, and the day's change in percent. */
-data class TapeQuote(val ticker: String, val price: String, val changePercent: Double)
+data class TapeQuote(
+    val ticker: String,
+    val price: String,
+    val changePercent: Double,
+    /** The session the move belongs to. Null where it is not known; the strip itself never reads it. */
+    val on: java.time.LocalDate? = null,
+)
 
 /**
  * The strip of prices that scrolls under the tabs while the session is open.
