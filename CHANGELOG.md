@@ -4,6 +4,13 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## [5.10.2] — 2026-12-03
+
+- **Fixed: the tab bar jumped back and forth** when you pressed a tab after scrolling the row sideways. It now moves straight to the tab you pressed.
+- **Portfolio: with no dividends coming, Biggest drag sits beside Closest to a level** instead of on its own row, and it lists one trade per line.
+
+---
+
 ## [5.10.1] — 2026-12-03
 
 - **Portfolio: three of the new tiles are coloured.** Closest to a level is a pale yellow, Dividends coming is sky and Biggest drag is lilac.
