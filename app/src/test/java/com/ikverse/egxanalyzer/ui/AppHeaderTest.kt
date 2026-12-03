@@ -31,8 +31,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The 5.0 header: the tab row that replaced the floating bar, the session line, the run's progress
- * and the status line's Undo.
+ * The 5.0 header: the tab row that replaced the floating bar, the run's progress and the status
+ * line's Undo.
  */
 @RunWith(RobolectricTestRunner::class)
 class AppHeaderTest {
@@ -64,7 +64,7 @@ class AppHeaderTest {
             EgxAnalyzerTheme(themeMode = ThemeMode.LIGHT) {
                 HeaderTabs(
                     current = AppDestination.RESULTS,
-                    collapse = 0f,
+                    collapse = { 0f },
                     onSelect = { navigated += it },
                     onReselect = { toTop++ },
                     modifier = Modifier.width(width.dp),
@@ -82,19 +82,6 @@ class AppHeaderTest {
         }
         assertEquals(10, navigated.size)
         assertEquals(2, toTop)
-    }
-
-    @Test
-    fun `the session line names the close while trading and the next open otherwise`() {
-        val monday = cairo("2026-11-09T11:00:00")
-        assertEquals("Session open · closes 14:30", sessionText(ScheduleClock.sessionState(monday), monday))
-        val evening = cairo("2026-11-09T18:00:00")
-        assertEquals("Market closed · opens tomorrow 10:00", sessionText(ScheduleClock.sessionState(evening), evening))
-        val early = cairo("2026-11-09T08:00:00")
-        assertEquals("Market closed · opens 10:00", sessionText(ScheduleClock.sessionState(early), early))
-        val thursdayNight = cairo("2026-11-12T20:00:00")
-        assertEquals("Market closed · opens Sun 10:00", sessionText(ScheduleClock.sessionState(thursdayNight), thursdayNight))
-        assertEquals("Market closed", sessionText(SessionState(open = false, nextChange = null)))
     }
 
     @Test

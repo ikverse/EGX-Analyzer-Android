@@ -20,10 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.graphics.graphicsLayer
 import com.ikverse.egxanalyzer.ui.theme.palette
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -41,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -64,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -87,9 +85,8 @@ import kotlin.math.roundToInt
  * title out and a small one in, which is two titles briefly drawn over each other. Here the size,
  * the letter spacing and the icon are interpolated on [collapse], so what a reader sees is the page
  * name getting smaller and staying put - and the header can never be caught showing two of them.
- * That costs a recomposition of this row per frame of the first [headerCollapseTravel] of a scroll,
- * which is one glyph and one word; the page below is untouched, because nothing here is read from
- * inside it.
+ * It costs a relayout of this row over the first [HeaderCollapseDistance] of a scroll and no
+ * recomposition at all: [collapse] is read where the row and its names are measured.
  *
  * **The icon is the destination's own**, taken from the same property the navigation bar reads and
  * tinted `primary`, which inside a page is that page's hue. So the glyph at the top of Analyze and
@@ -215,21 +212,26 @@ internal fun PageHeader(
     // Held collapsed while the box is open, whatever the scroll says. The box lives in the bar the
     // title collapses into, so a page too short to scroll - which is most pages once a filter is
     // narrowing them - would otherwise expand the title back over the control being typed into.
-    val fraction = if (searching) 1f else collapse()
+    //
+    // **A lambda, and never read in composition** (2026-12-03). It is read where the row is
+    // measured and where the names are, so a collapse is a relayout of text already measured and
+    // recomposes nothing - it used to recompose this row and all the names on every frame. The
+    // page's own value is still asked for while the box is open, so what the shell carries from
+    // one page's header to the next (`TabTravel.collapse`) is what was last drawn.
+    val fraction = {
+        val own = collapse()
+        if (searching) 1f else own
+    }
 
-    // **Where the two buttons sit** (the mockups, 2026-11-11). On the cover screen they are at the
-    // right of the session line, so the tab names have the whole row beneath them; unfolded they
-    // are at the right end of the tab row. The mockups only draw a page at the top of its scroll,
-    // and the session line folds away as a page is read - so on the cover screen the buttons are
-    // laid over the header rather than inside the session row, and stay pinned at the right while
-    // that row goes, coming to rest beside the collapsed tab names.
+    // **Where the two buttons sit.** Unfolded they close the tab row. On the cover screen they are
+    // laid over the right end of it, at every point of the collapse: until 2026-12-03 they sat on
+    // the session line above the tabs, which is gone, and came down to this place as it folded.
     val compact = LocalWindowWidth.current == WindowWidth.COMPACT
     // **Room for both buttons on every page, drawn or not** (2026-11-11). Sized by what each page
     // had, the tab row was wider on a page with fewer buttons, and every name in it jumped
     // sideways on the way between Settings and Results. See [HeaderActions].
     val actionsWidth = SearchTarget * HeaderActionSlots + ActionGap * (HeaderActionSlots - 1)
     val overlaid = compact
-    val sessionRow = sessionRowHeight(compact)
 
     Box(
         modifier
@@ -239,23 +241,15 @@ internal fun PageHeader(
             // keyboard's inset out of it.
             .padding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues()),
     ) {
-    Column(Modifier.fillMaxWidth()) {
-        // **The session line, folding away as the page is read** (5.0). It takes the first part of
-        // the collapse, so the tab row underneath keeps its place on screen while it goes.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(lerp(sessionRow, 0.dp, fraction))
-                .graphicsLayer { alpha = 1f - fraction }
-                .padding(start = Space.l, end = Space.l + if (overlaid) actionsWidth + Space.s else 0.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (fraction < 1f) SessionLine()
-        }
     Box(
         Modifier
             .fillMaxWidth()
-            .height(lerp(ExpandedHeight, CollapsedHeight, fraction))
+            // The row's height, read when it is measured rather than composed.
+            .layout { measurable, constraints ->
+                val height = lerp(ExpandedHeight, CollapsedHeight, fraction()).roundToPx()
+                val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(placeable.width, height) { placeable.place(0, 0) }
+            }
             .padding(horizontal = Space.l),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -321,24 +315,18 @@ internal fun PageHeader(
                     onNavigate = onNavigate,
                     onScrollToTop = onScrollToTop,
                     actionsInRow = !compact,
-                    // The names give way to the buttons early in the collapse, before the buttons
-                    // have come down far enough to sit over them.
-                    endReserve = if (overlaid) {
-                        lerp(0.dp, actionsWidth + Space.m, (fraction * 3f).coerceAtMost(1f))
-                    } else {
-                        0.dp
-                    },
+                    // The names stop short of the buttons laid over the row's end.
+                    endReserve = if (overlaid) actionsWidth + Space.m else 0.dp,
                 )
             }
         }
     }
-    }
         if (overlaid && !searching) {
             Row(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = Space.l)
-                    .offset(y = lerp((sessionRow - SearchTarget) / 2, (CollapsedHeight - SearchTarget) / 2, fraction)),
+                    // The header is as tall as the tab row, so this is the row's own middle.
+                    .align(Alignment.CenterEnd)
+                    .padding(end = Space.l),
                 horizontalArrangement = Arrangement.spacedBy(ActionGap),
             ) {
                 HeaderActions(
@@ -382,7 +370,7 @@ private fun HeaderActions(
 @Composable
 private fun TitleRow(
     destination: AppDestination,
-    collapse: Float,
+    collapse: () -> Float,
     /** Null on a page with nothing to narrow, which draws no icon rather than a dead one. */
     onSearch: (() -> Unit)?,
     /** Null on a page with no filters, for the same reason. */
@@ -682,28 +670,20 @@ private fun PickedStock(
     }
 }
 
-/**
- * How tall the header stands with the page at the top, and how far it falls.
- *
- * The difference between the two is what the header eats out of the scroll before the page moves,
- * so it is deliberately small: 40dp is a flick, and a reader who scrolls a whole screen should be
- * looking at content rather than watching chrome finish an animation.
- */
+/** How tall the tab row stands with the page at the top, and once the page has been read into. */
 private val ExpandedHeight = 60.dp
 private val CollapsedHeight = 52.dp
 
 /**
- * The session line above the tabs, which folds to nothing as the page is read. As tall as the
- * buttons on the cover screen, where it holds them; a line of text's worth unfolded.
+ * How far a page scrolls before its header has finished shrinking.
+ *
+ * **A distance of the page's scroll, not the height the header gives up** (2026-12-03). The two
+ * were one number while the session line stood above the tabs and folded away with them; with
+ * that line gone the row loses 8dp, and names going from large to small over 8dp of a finger's
+ * travel is a snap. So the collapse is read off the scroll over this distance instead, and the
+ * header no longer takes any of the gesture for itself.
  */
-private fun sessionRowHeight(compact: Boolean): Dp = if (compact) SearchTarget else 28.dp
-
-/**
- * How far the page scrolls into the header before it has finished shrinking: the session line,
- * and the tab row going from its large size to its small one.
- */
-internal fun headerCollapseTravel(width: WindowWidth): Dp =
-    sessionRowHeight(width == WindowWidth.COMPACT) + ExpandedHeight - CollapsedHeight
+internal val HeaderCollapseDistance = 48.dp
 
 /** The glyph inside a header button: the mockups' 18, at every point of the collapse. */
 private val GlyphSize = 18.dp

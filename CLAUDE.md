@@ -525,8 +525,22 @@ floating bar, this section is what is true now.
   bullets under **Gotchas** on `DestinationSwitch`.
 - **The header's two buttons are the mockups' own**: 44dp round, raised tone, an 18dp glyph drawn
   as 2.2-wide strokes on a 24 grid (`HeaderGlyph` in `PageHeader.kt`), never Material's icons and
-  never resized by the collapse. On the cover screen they sit at the right of the session line,
-  which is 44dp tall there to hold them; unfolded they close the tab row.
+  never resized by the collapse. On the cover screen they are laid over the right end of the tab
+  row; unfolded they close it. **The session line ("Market closed · opens 10:00") left the header
+  on 2026-12-03**, asked for by the owner, and with it `SessionLine` and `sessionText`: the header
+  is the tab row and nothing else, and the moving tape is what says the market is open.
+- **The header has two sizes and the size travels with a change of tab** (2026-12-03). Reported
+  from the Fold as a lag and a shatter when swiping between a page read into and one at its top:
+  each page's header started at its own size, so the row's height, every name and the row's own
+  scroll jumped in one frame under a spring still running. `TabTravel.collapse` now starts the
+  arriving header at the size the leaving one showed and takes it to its own along the travel's
+  one progress. Three things went with that. The collapse is **read off the page's scroll** over
+  `HeaderCollapseDistance` (48dp) and the `NestedScrollConnection` that ate the gesture is gone -
+  without the session line the row gives up 8dp, and names shrinking over 8dp is a snap. The
+  collapse is **read at measure time only** (`collapse: () -> Float` all the way to `TabName`), so
+  it recomposes nothing. And the row **scrolls on until the page's own name is whole** where the
+  tab before it plus the name would run under the cover screen's buttons. `HeaderCollapseTest`
+  holds all of it. **Not seen on a device**: built and unit-tested only.
 - **Motion** is `popIn` on first show (tiles 80ms apart, the mockups' step), `popSpring`, `rememberDrawIn` for lines and bars,
   `pressScale` on a press, and all of it held still by `LocalReduceMotion`.
 - **Outside the app** the same palette is written out by hand, because those surfaces have no theme:
@@ -723,11 +737,10 @@ floating bar, this section is what is true now.
   for another tab and no sideways scroller above a page for a `bringIntoView`, a focus request or
   a child's leftover fling to turn. `revealIfOnScreen` still checks the tab, and that is all.
   **The cost is that a page's first composition now happens on the press** rather than while the
-  reader sat still on its neighbour; `PageState` is what makes the rebuild lossless, and `Screen`
-  seeds the header's collapse from the saved scroll so a page left part-way down comes back that way.
-- **The design is silent on two things here, and both were decided on 2026-11-11 rather than read
-  off a mockup**: swiping between tabs, and where the header's buttons go once the session line has
-  folded away (pinned at the right, coming to rest beside the collapsed tab names).
+  reader sat still on its neighbour; `PageState` is what makes the rebuild lossless, and the
+  header's collapse is a function of the saved scroll, so a page left part-way down comes back that way.
+- **The design is silent on swiping between tabs**, which was decided on 2026-11-11 rather than
+  read off a mockup.
 - **Swiping between tabs came back the same day, designed for this shell, not the pager.** The
   owner asked for it ("that is so obvious to have") and for nothing from the old build. `TabSwipe.kt`
   reads the drag on the page (`Modifier.tabSwipe` on `DestinationSwitch`'s box) and **nothing

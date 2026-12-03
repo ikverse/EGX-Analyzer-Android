@@ -172,19 +172,18 @@ along with the rounded well the page used to sit in.
 - **One title shrinking, not two cross-fading.** Material's large app bar fades a big title out and
   a small one in, which is two titles briefly drawn over each other. `PageHeader` interpolates the
   size (30sp → 20sp), the tracking and the icon (30dp → 22dp) on one collapse fraction, so the name
-  gets smaller and stays put. It costs a recomposition of that row per frame of the collapse and
-  nothing below it, because `collapse` is passed as a **lambda** — read at `Screen`'s call site it
-  would recompose the whole page instead. Same rule `PageWash` follows from the draw phase.
-- **The header eats the scroll rather than riding it.** A `NestedScrollConnection` in `Screen`
-  consumes the first `HeaderCollapseTravel` (40dp) of every downward gesture before the page is
-  offered any of it. Without that the content moves at twice the speed of the finger over those
-  40dp, because the page rises by whatever height the header gives up *on top of* its own travel.
-- **It grows back only with the page at its top.** Expanding on any upward delta pops the title open
-  mid-page, and on the three screens that pull to refresh it would fight the gesture — this
-  connection is the outer one, so it sees a drag before `PullToRefreshBox` does. Gated on
-  `scroll.value == 0` the two take turns in the order a reader expects: the header first, then the
-  refresh. Pressing the tab you are already on expands it alongside the scroll, or the press would
-  strand the one piece of chrome it is aimed at.
+  gets smaller and stays put. Since 2026-12-03 it costs a relayout of that row and no
+  recomposition at all: `collapse` is a **lambda** read where the row and its names are measured.
+- **The header rides the scroll, and no longer eats it** (2026-12-03). The collapse is
+  `scroll.value` over `HeaderCollapseDistance` (48dp). Until then a `NestedScrollConnection` in
+  `Screen` consumed the first of every downward gesture, because the header gave up 44dp and more
+  with its session line and the page would have moved at twice the finger's speed. The session
+  line is gone, the row gives up 8dp, and the connection went with it.
+- **It grows back only with the page at its top**, which a function of the scroll does by itself,
+  so there is nothing for pull-to-refresh to take turns with. Pressing the tab you are already on
+  scrolls to the top and the header follows.
+- **Its size travels with a change of tab.** See **Design language** in `CLAUDE.md`
+  (`TabTravel.collapse`), and `HeaderCollapseTest`.
 - **The title and icon both come from `AppDestination`.** `Screen` takes the destination rather than
   a title string, reads `label` and `selectedIcon`, and tints the glyph `primary` — which inside a
   page is that page's hue. So the glyph at the top of Analyze and the lit glyph in the navigation

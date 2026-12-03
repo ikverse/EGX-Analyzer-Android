@@ -23,7 +23,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.animation.core.Animatable
@@ -63,13 +66,10 @@ import com.ikverse.egxanalyzer.ui.theme.palette
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.TextStyle as JavaTextStyle
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 /**
- * The 5.0 header's parts: the session line, the tab row and the run's progress. [PageHeader]
+ * The 5.0 header's parts: the tab row and the run's progress. [PageHeader]
  * arranges them; each lives here so it can be read, and tested, on its own.
  */
 
@@ -86,39 +86,6 @@ internal fun rememberSessionState(): SessionState {
 }
 
 private const val SessionTickMillis = 30_000L
-
-/**
- * What the session line says: "Session open · closes 14:30", or when it next opens - by time
- * alone today, "tomorrow" for tomorrow, and the weekday beyond that.
- */
-internal fun sessionText(state: SessionState, now: Instant = Instant.now(), zone: ZoneId = ScheduleClock.ZONE): String {
-    val next = state.nextChange?.atZone(zone)
-    val time = next?.toLocalTime()?.let(ScheduleClock::clock)
-    if (state.open) return if (time != null) "Session open · closes $time" else "Session open"
-    if (next == null || time == null) return "Market closed"
-    val today = now.atZone(zone).toLocalDate()
-    val day = when (next.toLocalDate()) {
-        today -> ""
-        today.plusDays(1) -> "tomorrow "
-        else -> next.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH) + " "
-    }
-    return "Market closed · opens $day$time"
-}
-
-/** The live dot and the line beside it. */
-@Composable
-internal fun SessionLine(modifier: Modifier = Modifier) {
-    val state = rememberSessionState()
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LiveDot(live = state.open)
-        Text(
-            sessionText(state),
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.muted,
-            maxLines = 1,
-        )
-    }
-}
 
 /**
  * One change of tab, as the header draws it: which name is growing, which is shrinking, and how
@@ -192,10 +159,42 @@ internal class TabTravel(start: AppDestination) {
     /** Whether [current]'s page is the one this travel has been told about. */
     fun knows(current: AppDestination): Boolean = to == current
 
+    /**
+     * How collapsed the header was last drawn, and what it was on the page being left.
+     *
+     * Plain fields and not state: written where the header is measured, and read back only by
+     * [goTo] and by the next page's first frame.
+     */
+    private var shownCollapse = 0f
+    private var leftCollapse: Float? = null
+
+    /**
+     * How collapsed [current]'s header is drawn, given what its own page asks for ([own]: 0 with
+     * the page at the top, 1 once it has been read into).
+     *
+     * **The header's size travels with the emphasis** (2026-12-03). A page is built afresh on a
+     * change of tab and its header used to start at its own size, so between a page read into and
+     * one at its top the row's height, every name and the row's scroll all jumped in one frame
+     * while the emphasis was still on its spring. Here the arriving header starts at the size the
+     * leaving one showed and reaches its own along the same progress, so there is one clock and
+     * nothing to drift. Held still, the progress is already 1 and this is [own] at once.
+     */
+    fun collapse(current: AppDestination, own: Float): Float {
+        // Not told about this page yet: drawn as the page being left drew it.
+        if (to != current) return shownCollapse
+        val start = leftCollapse
+        // The spring runs a little past 1 on its way; a header does not.
+        val along = progress.value.coerceIn(0f, 1f)
+        val value = if (start == null || along >= 1f) own else start + (own - start) * along
+        shownCollapse = value
+        return value
+    }
+
     suspend fun goTo(destination: AppDestination, still: Boolean) {
         if (destination == to) return
         // A swipe that committed has already moved the emphasis part of the way: finish from there.
         val begin = if (peek == destination) peekFraction else 0f
+        leftCollapse = shownCollapse
         from = to
         to = destination
         preview(null, 0f)
@@ -230,38 +229,58 @@ internal val LocalTabTravel = staticCompositionLocalOf<TabTravel?> { null }
 @Composable
 internal fun HeaderTabs(
     current: AppDestination,
-    collapse: Float,
+    /** Read where the names are measured and never in composition. See [PageHeader]. */
+    collapse: () -> Float,
     onSelect: (AppDestination) -> Unit,
     onReselect: (AppDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val travel = LocalTabTravel.current
     val scroll = travel?.scroll ?: rememberScrollState()
-    // **Each name's width at rest and small**, written by [TabName] only when it differs - which is
-    // once per collapse step, and never during a change of tab. Every name before the one the row
-    // is scrolled to is small at rest, so these alone place it, and nothing about the row has to be
-    // read back off the screen on every frame of a travel, which is what it did until 2026-11-11.
+    // **Each name's width as its text was laid out, small and large**, written by [TabName] once:
+    // the text is measured at one size for good, so neither changes with the collapse or a travel.
+    // The row is placed from these and the collapse alone, and nothing about it is read back off
+    // the screen. Until 2026-12-03 the width reported was the collapsed one, a new figure on every
+    // step of a collapse, each of which wrote state from inside a measure pass.
     val smallWidths = remember { mutableStateMapOf<AppDestination, Int>() }
+    val largeWidths = remember { mutableStateMapOf<AppDestination, Int>() }
+    // How much of the row shows, which on the cover screen stops short of the buttons.
+    var viewport by remember { mutableIntStateOf(0) }
     val gap = with(LocalDensity.current) { TabGap.roundToPx() }
+    // The effect outlives a recomposition; the lambda it was started with would not.
+    val collapseNow by rememberUpdatedState(collapse)
     LaunchedEffect(current, travel) {
-        fun startOf(destination: AppDestination): Int? {
-            var x = 0
-            for (earlier in AppDestination.entries.take(AppDestination.entries.indexOf(destination))) {
-                x += (smallWidths[earlier] ?: return null) + gap
-            }
-            return x
-        }
         snapshotFlow {
             // Not told about this page yet: hold the row where the last page left it.
             if (travel != null && !travel.knows(current)) return@snapshotFlow null
-            val starts = AppDestination.entries.associateWith { startOf(it) }
-            val landing = starts[tabBefore(current)] ?: return@snapshotFlow null
+            val c = collapseNow()
+            val smallScale = mix(OtherTab.value, OtherTabCollapsed.value, c) / OtherTab.value
+            val largeScale = mix(ExpandedTab.value, CollapsedTab.value, c) / ExpandedTab.value
+            fun startOf(destination: AppDestination): Float? {
+                var x = 0f
+                for (earlier in AppDestination.entries.take(AppDestination.entries.indexOf(destination))) {
+                    x += (smallWidths[earlier] ?: return null) * smallScale + gap
+                }
+                return x
+            }
+            // Where the row rests with [destination] the page showing: the tab before it at the
+            // row's start, as the mockups draw it - unless that would run the page's own name
+            // under the row's end, in which case the row goes on until the name is whole. That is
+            // the cover screen with a long name or a large font: the buttons sit over the end.
+            fun restOf(destination: AppDestination): Float? {
+                val before = startOf(tabBefore(destination)) ?: return null
+                val own = startOf(destination) ?: return null
+                val end = own + (largeWidths[destination] ?: return null) * largeScale
+                if (viewport <= 0 || end - before <= viewport) return before
+                return (end - viewport).coerceAtMost(own)
+            }
+            val landing = restOf(current) ?: return@snapshotFlow null
             // A finger heading for a neighbour carries the row with it.
             travel?.peek?.let { peek ->
-                val toward = starts[tabBefore(peek)] ?: landing
+                val toward = restOf(peek) ?: landing
                 return@snapshotFlow (landing + (toward - landing) * travel.peekFraction).roundToInt()
             }
-            val leaving = travel?.from?.let { starts[tabBefore(it)] } ?: landing
+            val leaving = travel?.from?.let { restOf(it) } ?: landing
             val along = travel?.fraction?.coerceIn(0f, 1f) ?: 1f
             (leaving + (landing - leaving) * along).roundToInt()
         }.collect { target -> if (target != null) scroll.scrollTo(target) }
@@ -271,6 +290,7 @@ internal fun HeaderTabs(
     val small = MaterialTheme.typography.titleLarge.copy(fontSize = OtherTab, fontWeight = FontWeight.SemiBold)
     Row(
         modifier
+            .onSizeChanged { viewport = it.width }
             .horizontalScroll(scroll)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(TabGap),
@@ -284,7 +304,10 @@ internal fun HeaderTabs(
                 large = large,
                 collapse = collapse,
                 emphasis = { travel?.emphasis(destination, current) ?: if (selected) 1f else 0f },
-                onSmallWidth = { if (smallWidths[destination] != it) smallWidths[destination] = it },
+                onWidths = { smallWidth, largeWidth ->
+                    if (smallWidths[destination] != smallWidth) smallWidths[destination] = smallWidth
+                    if (largeWidths[destination] != largeWidth) largeWidths[destination] = largeWidth
+                },
                 modifier = Modifier
                     .then(if (selected) Modifier.semantics { heading() } else Modifier)
                     .selectable(
@@ -317,17 +340,17 @@ private fun tabBefore(destination: AppDestination): AppDestination {
  * already-measured text and a change of scale. The small copy is faint and the large one ink, so
  * the cross-fade is also the change of colour. The collapse is the same scale, applied to both.
  *
- * [onSmallWidth] reports the width this name takes at rest and small, which is what the row's
- * scroll is placed by. See [HeaderTabs].
+ * [onWidths] reports the width of each copy as laid out, before any scale, which is what the row's
+ * scroll is placed by. See [HeaderTabs]. [collapse] is read in the measure block like [emphasis].
  */
 @Composable
 private fun TabName(
     label: String,
     small: TextStyle,
     large: TextStyle,
-    collapse: Float,
+    collapse: () -> Float,
     emphasis: () -> Float,
-    onSmallWidth: (Int) -> Unit,
+    onWidths: (small: Int, large: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = palette
@@ -343,12 +366,13 @@ private fun TabName(
         val smallText = measurables[0].measure(loose)
         val largeText = measurables[1].measure(loose)
         val e = emphasis()
-        val smallSize = mix(OtherTab.value, OtherTabCollapsed.value, collapse)
-        val largeSize = mix(ExpandedTab.value, CollapsedTab.value, collapse)
+        val c = collapse()
+        val smallSize = mix(OtherTab.value, OtherTabCollapsed.value, c)
+        val largeSize = mix(ExpandedTab.value, CollapsedTab.value, c)
         val size = mix(smallSize, largeSize, e)
         val smallScale = size / OtherTab.value
         val largeScale = size / ExpandedTab.value
-        onSmallWidth((smallText.width * smallSize / OtherTab.value).roundToInt())
+        onWidths(smallText.width, largeText.width)
         val width = mix(smallText.width * smallScale, largeText.width * largeScale, e).roundToInt().coerceAtLeast(0)
         val height = mix(smallText.height * smallScale, largeText.height * largeScale, e).roundToInt().coerceAtLeast(0)
         // Mostly one or the other: the two copies overlap only through the middle of the travel.

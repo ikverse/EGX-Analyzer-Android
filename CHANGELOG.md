@@ -4,6 +4,14 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## [Unreleased]
+
+- **Fixed: swiping between pages stuttered** when one was scrolled down and the other was at its top. The page names now change size smoothly as you arrive, instead of jumping.
+- **The market open / closed line is gone from the top of every page.** The moving price strip still shows while the market is open.
+- **Scrolling is lighter.** The header shrinks with the page instead of holding the page back for the first part of a scroll.
+
+---
+
 ## [5.9.3] — 2026-12-01
 
 - **Fixed: the model in use couldn't be read in the dark theme.** In Settings → Reader, the highlighted model's name is now dark on lime.

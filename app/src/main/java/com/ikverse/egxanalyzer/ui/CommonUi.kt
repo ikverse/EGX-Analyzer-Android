@@ -16,7 +16,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -103,6 +102,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -111,16 +111,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -148,12 +144,9 @@ import com.ikverse.egxanalyzer.model.isEgx33
 import com.ikverse.egxanalyzer.ui.theme.LocalDarkTheme
 import com.ikverse.egxanalyzer.ui.theme.pageAccent
 import java.time.LocalDate
-import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.LocalContentColor
 import com.ikverse.egxanalyzer.ui.kit.KitRule
@@ -166,18 +159,15 @@ import com.ikverse.egxanalyzer.ui.kit.KitRule
  * which explains the shrink, and `AppContent`, which explains why there is no chrome above it any
  * more.
  *
- * **The header eats the scroll before the page moves.** [headerCollapseTravel] of every downward
- * gesture goes into the collapse first and is not passed on, which is the whole reason there is a
- * `NestedScrollConnection` here rather than an arithmetic on `scroll.value`: a header that merely
- * shrank *as* the page scrolled would move the content at twice the speed of the finger for the
- * first 40dp, because the page rises by whatever height the header gives up on top of its own
- * travel.
+ * **The header shrinks as the page scrolls, and takes none of the gesture** (2026-12-03). It is
+ * read off `scroll.value` over [HeaderCollapseDistance]. Until then a `NestedScrollConnection`
+ * ate the first of every downward drag, because the header gave up 44dp and more with its session
+ * line and a page rising by that on top of its own travel moved at twice the finger's speed.
+ * With that line gone the row gives up 8dp over 48, which is not a thing a reader sees, and the
+ * connection had become the reason the names snapped from large to small.
  *
- * **It grows back only with the page at its top.** Expanding on any upward delta would pop the
- * title open in the middle of a long page, and - on the three screens that pull to refresh - would
- * fight the gesture: this connection is the outer one, so it sees a downward drag before
- * [PullToFetch] does. Gated on `scroll.value == 0` the two take their turns in the order a
- * reader expects, the header first and then the refresh.
+ * **It grows back only with the page at its top**, which a function of the scroll does by itself;
+ * so there is nothing here for [PullToFetch] to take turns with.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -218,45 +208,34 @@ internal fun Screen(
     // Where the scrolling area begins on screen, so anything inside it can pin itself there. A
     // table header has no other way to know how far it has been scrolled past.
     var viewportTop by remember { mutableFloatStateOf(0f) }
-    // How much of the header has been taken, in pixels, between 0 and [headerCollapseTravel].
+    // How collapsed this page's own header is: the page's scroll over [HeaderCollapseDistance].
     //
-    // Written from the scroll callback below and read in two places: [PageHeader]'s own
-    // composition. Never read in this function's composition - the page
-    // under it would then recompose on every frame of a collapse.
-    val travel = with(LocalDensity.current) { headerCollapseTravel(LocalWindowWidth.current).toPx() }
-    // Seeded like the scroll above it: a page is built afresh every time its tab is pressed, and
-    // one left part-way down comes back with its header as it was left, collapsed.
-    val taken = remember { mutableFloatStateOf(if (savedScroll.value > 0) travel else 0f) }
-    val headerScroll = remember(travel, scroll) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                return when {
-                    // Reading on: the header shrinks before the page underneath is asked to move.
-                    delta < 0f && taken.floatValue < travel -> {
-                        val used = max(delta, -(travel - taken.floatValue))
-                        taken.floatValue -= used
-                        Offset(0f, used)
-                    }
-                    // Back at the top: the title comes back before anything else takes the gesture.
-                    delta > 0f && taken.floatValue > 0f && scroll.value == 0 -> {
-                        val used = min(delta, taken.floatValue)
-                        taken.floatValue -= used
-                        Offset(0f, used)
-                    }
-                    else -> Offset.Zero
-                }
+    // Derived, so the header is told only when the figure changes and not on every pixel of a
+    // long scroll, and never read in this function's composition - the page under it would then
+    // recompose on every frame of a collapse. A page is built afresh every time its tab is
+    // pressed, and since this is a function of the saved scroll it comes back exactly as it was
+    // left, part-way included.
+    val collapseDistance = with(LocalDensity.current) { HeaderCollapseDistance.toPx() }
+    val box = appState.pages.stockBox(destination)
+    val ownCollapse = remember(scroll, collapseDistance, box) {
+        derivedStateOf {
+            // Held collapsed while the stock box is open or narrowing the page. See [PageHeader].
+            if (box != null && (box.opened.value || box.picked.value.isNotBlank())) {
+                1f
+            } else {
+                (scroll.value / collapseDistance).coerceIn(0f, 1f)
             }
         }
     }
+    // The size the header is drawn at is the shell's to say on a change of tab: it starts where
+    // the page being left had it and reaches this page's own. See `TabTravel.collapse`.
+    val tabTravel = LocalTabTravel.current
     // Pressing the destination already showing means "take me back to the top". Animated rather
     // than jumped, so it reads as the page travelling rather than as the content being replaced.
-    // The header comes back with it: the scroll that took it is being undone, so leaving it
-    // collapsed would strand the tab row the press was made on.
+    // The header comes back with it, being read off the same scroll.
     val scrollToTop = LocalScrollToTop.current
     LaunchedEffect(scrollToTop) {
         if (scrollToTop <= 0) return@LaunchedEffect
-        launch { animate(taken.floatValue, 0f) { value, _ -> taken.floatValue = value } }
         scroll.animateScrollTo(0)
     }
 
@@ -325,17 +304,17 @@ internal fun Screen(
         }
     }
     CompositionLocalProvider(LocalViewportTop provides viewportTop) {
-    Box(Modifier.fillMaxSize().nestedScroll(headerScroll)) {
+    Box(Modifier.fillMaxSize()) {
       Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PageHeader(
                 destination = destination,
                 // A lambda, not a value. Read here it would be this function recomposing on every
                 // frame of a collapse, and this function composes the whole page.
-                collapse = { (taken.floatValue / travel).coerceIn(0f, 1f) },
+                collapse = { tabTravel?.collapse(destination, ownCollapse.value) ?: ownCollapse.value },
                 // The page's own stock box, or null where the page has no list to narrow. See
                 // PageState.stockBox - and StockBox for why every part of it is held out there.
-                search = appState.pages.stockBox(destination),
+                search = box,
                 pickOpensStock = appState.pages.pickOpensStock(destination),
                 current = appState.destination == destination,
                 // The flag the filter icon sets; the page below draws the sheet it opens. Null

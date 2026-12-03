@@ -208,7 +208,7 @@ class PageHeaderTest {
         assertEquals(AppDestination.PORTFOLIO, travel.from)
     }
 
-    /** Unfolded the buttons close the tab row rather than sitting on the session line. */
+    /** Unfolded the buttons close the tab row rather than being laid over its end. */
     @Test
     fun `the buttons are there and pressable unfolded too`() {
         val filters = mutableStateOf(false)
@@ -236,9 +236,9 @@ class PageHeaderTest {
 
     /**
      * The buttons are on screen and pressable at the top of the scroll, not only once the header
-     * has collapsed: on the cover screen they sit on the session line there, and stay pinned at the
-     * right as that line folds away. Without this, a page at the top of a long list gave no sign
-     * that it could be searched or filtered at all until the reader had scrolled.
+     * has collapsed: on the cover screen they are laid over the end of the tab row at every point
+     * of the collapse. Without this, a page at the top of a long list gave no sign that it could
+     * be searched or filtered at all until the reader had scrolled.
      */
     @Test
     fun `an unfiltered page at the top of its scroll still shows and presses its icons`() {
