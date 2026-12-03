@@ -346,6 +346,11 @@ class PortfolioPageTest {
         compose.onNodeWithText("Gainers", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Dividends coming").assertDoesNotExist()
         compose.onNodeWithText("Closest to a level").assertExists()
+        // With no dividend tile, the drag is the levels' partner on the same row, not a row below.
+        val levels = compose.onNodeWithText("Closest to a level").fetchSemanticsNode().positionInRoot
+        val drag = compose.onNodeWithText("Biggest drag").fetchSemanticsNode().positionInRoot
+        assertEquals(levels.y, drag.y, 1f)
+        assertTrue("the drag sits beside the levels", drag.x > levels.x)
     }
 
     @Test

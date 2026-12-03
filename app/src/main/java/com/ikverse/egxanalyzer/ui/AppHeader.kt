@@ -112,6 +112,18 @@ internal class TabTravel(start: AppDestination) {
     /** Where the tab row is scrolled to, carried from one page's header to the next. */
     val scroll = ScrollState(0)
 
+    /**
+     * Where the row stood at the moment of the last change of tab, which is where its travel
+     * starts from.
+     *
+     * Not the resting place of the tab being left. On the cover screen the far tabs are reached by
+     * scrolling the row by hand, so at the press the row is somewhere the leaving tab never put
+     * it; starting from that tab's rest snapped the row back to it and then ran it forward again -
+     * reported from the Fold on 2026-12-03 as the bar jumping back and forth.
+     */
+    var leftScroll by mutableStateOf<Int?>(null)
+        private set
+
     /** 0 as the travel starts, 1 once it has landed, and a little past 1 on the way. */
     val fraction: Float get() = progress.value
 
@@ -195,6 +207,7 @@ internal class TabTravel(start: AppDestination) {
         // A swipe that committed has already moved the emphasis part of the way: finish from there.
         val begin = if (peek == destination) peekFraction else 0f
         leftCollapse = shownCollapse
+        leftScroll = scroll.value
         from = to
         to = destination
         preview(null, 0f)
@@ -280,7 +293,8 @@ internal fun HeaderTabs(
                 val toward = restOf(peek) ?: landing
                 return@snapshotFlow (landing + (toward - landing) * travel.peekFraction).roundToInt()
             }
-            val leaving = travel?.from?.let { restOf(it) } ?: landing
+            // From where the row actually stood at the press, which a hand may have moved.
+            val leaving = travel?.leftScroll?.toFloat() ?: travel?.from?.let { restOf(it) } ?: landing
             val along = travel?.fraction?.coerceIn(0f, 1f) ?: 1f
             (leaving + (landing - leaving) * along).roundToInt()
         }.collect { target -> if (target != null) scroll.scrollTo(target) }

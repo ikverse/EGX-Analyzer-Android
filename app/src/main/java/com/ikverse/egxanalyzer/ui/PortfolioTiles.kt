@@ -579,15 +579,22 @@ private fun ColumnScope.BookTiles(appState: AppState, positions: List<PositionVi
             { m -> MoversTile("Losers", movers.date, today, list, prices, openTrade, m.popIn(3)) }
         },
     )
-    TilePair(
-        left = levels.takeIf { it.isNotEmpty() }?.let { list ->
-            { m -> LevelsTile(list, { appState.openPosition(it) }, m.popIn(4)) }
-        },
-        right = dividends.takeIf { it.isNotEmpty() }?.let { list ->
-            { m -> HeldDividendsTile(list, m.popIn(5)) }
-        },
-    )
-    drag?.let { DragTile(it, { id -> appState.openPosition(id) }, Modifier.popIn(6)) }
+    val levelsTile: (@Composable (Modifier) -> Unit)? = levels.takeIf { it.isNotEmpty() }?.let { list ->
+        { m -> LevelsTile(list, { appState.openPosition(it) }, m.popIn(4)) }
+    }
+    val unfolded = com.ikverse.egxanalyzer.ui.kit.LocalFoldPosture.current is com.ikverse.egxanalyzer.model.FoldPosture.Unfolded
+    if (dividends.isNotEmpty()) {
+        TilePair(left = levelsTile, right = { m -> HeldDividendsTile(dividends, m.popIn(5)) })
+        // Across the row under the pair; a list in the narrow unfolded column.
+        drag?.let { DragTile(it, { id -> appState.openPosition(id) }, wide = !unfolded, Modifier.fillMaxWidth().popIn(6)) }
+    } else {
+        // No dividend to sit beside the levels, so the drag does: a tile alone on a row is twice
+        // the size of what it has to say.
+        TilePair(
+            left = levelsTile,
+            right = drag?.let { d -> { m -> DragTile(d, { id -> appState.openPosition(id) }, wide = false, m.popIn(5)) } },
+        )
+    }
 }
 
 /**
@@ -769,35 +776,59 @@ private fun HeldDividendsTile(dividends: List<Dividend>, modifier: Modifier = Mo
     }
 }
 
-/** The losing trades that weigh most on the average, across the row, and the average without them. */
+/**
+ * The losing trades that weigh most on the average, and the average without them.
+ *
+ * Two shapes. A list, one trade a line, where the tile is half a row or the unfolded column. And
+ * [wide], across a whole row: each trade a cell with its ticker over its figure, because three
+ * name-and-figure pairs on one line read as a crowded strip.
+ */
 @Composable
-private fun DragTile(drag: BookDrag, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun DragTile(drag: BookDrag, onOpen: (String) -> Unit, wide: Boolean, modifier: Modifier = Modifier) {
     val signals = tileSignals(TileTone.TILE2)
-    Tile(modifier.fillMaxWidth(), tone = TileTone.TILE2, contentPadding = SmallTilePadding) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SmallTileTitle("Biggest drag") }
-            drag.averageWithout?.let {
-                Text(
-                    "without them ${formatPercent(it)}",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = TabularFigures),
-                    color = quietOnTile(),
-                    maxLines = 1,
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            drag.worst.forEach { view ->
-                Box(Modifier.weight(1f)) {
-                    SmallTileRow(
-                        name = view.ticker,
-                        figure = formatPercent(view.returnPct),
-                        // Every row here is a loss: the drag is the trades below zero.
-                        figureColor = signals.loss,
-                        onClick = { onOpen(view.position.id) },
-                        onClickLabel = "Open this trade",
-                    )
+    Tile(modifier, tone = TileTone.TILE2, contentPadding = SmallTilePadding) {
+        SmallTileTitle("Biggest drag")
+        if (wide) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                drag.worst.forEach { view ->
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable(role = Role.Button, onClickLabel = "Open this trade") { onOpen(view.position.id) }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Text(view.ticker, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(
+                            formatPercent(view.returnPct),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = TabularFigures),
+                            // Every one here is a loss: the drag is the trades below zero.
+                            color = signals.loss,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+        } else {
+            drag.worst.forEach { view ->
+                SmallTileRow(
+                    name = view.ticker,
+                    figure = formatPercent(view.returnPct),
+                    figureColor = signals.loss,
+                    onClick = { onOpen(view.position.id) },
+                    onClickLabel = "Open this trade",
+                )
+            }
+            // The average sits at the foot, level with the last line of the tile beside it.
+            Spacer(Modifier.weight(1f))
+        }
+        drag.averageWithout?.let {
+            Text(
+                "without them ${formatPercent(it)}",
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = TabularFigures),
+                color = quietOnTile(),
+                maxLines = 1,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }

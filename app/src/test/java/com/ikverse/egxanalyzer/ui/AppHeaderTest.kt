@@ -84,6 +84,48 @@ class AppHeaderTest {
         assertEquals(2, toTop)
     }
 
+    /**
+     * The row scrolled by hand to a far tab, then that tab pressed: the row goes on from where the
+     * hand left it. It used to start the travel from the leaving tab's own resting place, so it
+     * snapped back to the start and ran forward again - reported from the Fold on 2026-12-03.
+     */
+    @Test
+    fun `a press on a tab reached by scrolling the row never sends the row back first`() {
+        val travel = TabTravel(AppDestination.HOME)
+        var current by mutableStateOf(AppDestination.HOME)
+        // Every place the row is put, as it is put there.
+        val seen = mutableListOf<Int>()
+        compose.setContent {
+            EgxAnalyzerTheme(themeMode = ThemeMode.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalTabTravel provides travel) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        androidx.compose.runtime.snapshotFlow { travel.scroll.value }.collect { seen += it }
+                    }
+                    androidx.compose.runtime.LaunchedEffect(current) { travel.goTo(current, still = false) }
+                    HeaderTabs(
+                        current = current,
+                        collapse = { 1f },
+                        onSelect = { current = it },
+                        onReselect = {},
+                        modifier = Modifier.width(60.dp),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0, travel.scroll.value)
+        compose.onNodeWithText("Settings").performScrollTo()
+        compose.waitForIdle()
+        val start = travel.scroll.value
+        assertTrue("the row is wider than its window (max ${travel.scroll.maxValue})", start > 0)
+        seen.clear()
+        current = AppDestination.SETTINGS
+        compose.waitForIdle()
+        val landed = travel.scroll.value
+        val floor = minOf(start, landed)
+        assertTrue("the row went back to ${seen.minOrNull()} on its way from $start to $landed", seen.all { it >= floor - 1 })
+    }
+
     @Test
     fun `the run's clock reads minutes and seconds`() {
         val start = cairo("2026-11-09T11:00:00")
