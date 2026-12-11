@@ -58,8 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ikverse.egxanalyzer.BuildConfig
 import com.ikverse.egxanalyzer.model.AnalysisContentType
@@ -330,9 +335,14 @@ private fun settingsSummaries(appState: AppState): Map<SettingsSection, String> 
         SettingsSection.GENERAL to
             (if (appState.marketRefreshEnabled) "Fresh all session" else "Fetched once a day") +
             " · ${prefs.defaultTradeWindowSessions}-session trades",
+        // Short enough for one line of a hub tile: where it syncs, then whether it backs up.
         SettingsSection.DATA to "${appState.savedResults.size} reports · " +
-            (syncSummary(appState.syncMode)) + " · " +
-            (if (appState.backupFolder == null) "no backup folder" else "backing up to a folder"),
+            when (appState.syncMode) {
+                SyncMode.OFF -> "Sync off"
+                SyncMode.TELEGRAM -> "Telegram"
+                SyncMode.DRIVE -> "Drive"
+            } + " · " +
+            (if (appState.backupFolder == null) "no backup folder" else "folder backup"),
         SettingsSection.ABOUT to when (val state = appState.updateState) {
             is UpdateState.Available -> "Version ${state.update.versionName} available"
             is UpdateState.Ready -> "Version ${state.update.versionName} ready"
@@ -370,7 +380,7 @@ private fun SettingsHub(
         // summary the column beside an open part shows - so the two cannot disagree.
         val update = appState.updateState is UpdateState.Available || appState.updateState is UpdateState.Ready
         HubTones.chunked(2).forEachIndexed { row, pair ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Kit.TileGap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Kit.TileGap)) {
                 pair.forEachIndexed { column, (section, tone) ->
                     val summary = summaries.getValue(section)
                     val about = section == SettingsSection.ABOUT
@@ -383,7 +393,7 @@ private fun SettingsHub(
                         fault = section in faults,
                         index = 2 + row * 2 + column,
                         onOpen = onOpen,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).height(HubTileHeight),
                     )
                 }
             }
@@ -530,35 +540,71 @@ private fun HubTile(
     onOpen: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Since 2026-12-11 the part's name is the heading and its state two quiet lines pinned to the foot,
+    // each one line. The state was set in JetBrains Mono, which is for figures: words in it read
+    // as code, and a model name broke mid-word across two lines.
     Tile(
         modifier.popIn(index),
         tone = tone,
         onClick = { onOpen(section) },
         onClickLabel = "Open ${section.title}",
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (fault) FaultDot(tileSignals(tone).loss)
-            Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-        Text(
-            value,
-            style = MaterialTheme.typography.titleSmall.copy(fontFamily = TabularFigures),
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (detail.isNotBlank()) {
+        SettingsGlyph(section)
+        Row(
+            Modifier.padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
             Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = LocalContentColor.current.copy(alpha = 0.78f),
-                maxLines = 2,
+                section.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (fault) FaultDot(tileSignals(tone).loss)
         }
+        Spacer(Modifier.weight(1f))
+        Text(
+            // The model name keeps its date suffix: the two ends tell two models apart.
+            if (section == SettingsSection.ANALYSIS) AnnotatedString(value) else figuresIn(value, section in FigureSections),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = if (section == SettingsSection.ANALYSIS) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
+        )
+        // Held at one line's height even when empty, so every tile's state starts at the same place.
+        Text(
+            detail.replaceFirstChar(Char::uppercase),
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalContentColor.current.copy(alpha = 0.78f),
+            maxLines = 1,
+            minLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
+}
+
+/** Every hub tile is this tall, so a row of two never ends at two heights. */
+private val HubTileHeight = 138.dp
+
+/** The parts whose state is a count or a version, where the figures are set in [TabularFigures]. */
+private val FigureSections = setOf(SettingsSection.NOTIFICATIONS, SettingsSection.DATA, SettingsSection.ABOUT)
+
+/** [text] with its figures - `5`, `226`, `5.10.2` - in [TabularFigures] and its words left alone. */
+private fun figuresIn(text: String, figures: Boolean): AnnotatedString = buildAnnotatedString {
+    if (!figures) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    var last = 0
+    Regex("""\d+(\.\d+)*""").findAll(text).forEach { match ->
+        append(text.substring(last, match.range.first))
+        withStyle(SpanStyle(fontFamily = TabularFigures)) { append(match.value) }
+        last = match.range.last + 1
+    }
+    append(text.substring(last))
 }
 
 /**

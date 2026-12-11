@@ -98,7 +98,8 @@ internal fun InfoButton(
     // Where a page shows explanations in place of a sheet, the note goes there. See [LocalInfoNoteSink].
     val sink = LocalInfoNoteSink.current
     val show = { if (sink != null) sink(note) else open = true }
-    // The kit's look since 5.0: a muted glyph on a raised disc, at a row's own height.
+    // A muted glyph alone, at a row's own height. It sat on a raised disc from 5.0 until 2026-12-11,
+    // which drew a grey circle around the question mark's own ring; the owner asked for it gone.
     val glyph = @Composable {
         Icon(
             Icons.AutoMirrored.Outlined.HelpOutline,
@@ -120,7 +121,6 @@ internal fun InfoButton(
                 .minimumInteractiveComponentSize()
                 .size(32.dp)
                 .clip(com.ikverse.egxanalyzer.ui.kit.Kit.Capsule)
-                .background(palette.raised)
                 .clickable(role = Role.Button, onClickLabel = "Explain") { show() },
             contentAlignment = Alignment.Center,
         ) { glyph() }
