@@ -230,7 +230,13 @@ internal fun PageHeader(
     // **Room for both buttons on every page, drawn or not** (2026-11-11). Sized by what each page
     // had, the tab row was wider on a page with fewer buttons, and every name in it jumped
     // sideways on the way between Settings and Results. See [HeaderActions].
-    val actionsWidth = SearchTarget * HeaderActionSlots + ActionGap * (HeaderActionSlots - 1)
+    // **That holds unfolded only** (2026-12-11). On the cover screen the buttons are laid over the
+    // row rather than in it, so the room kept for them only decides where the names are cut off,
+    // and keeping it for buttons a page does not draw cut "Analyze" off on Home before an empty
+    // corner. So the reserve there is the buttons this page actually has, and none on Home and
+    // Settings. The names do not move for it: the row is placed from its start.
+    val drawn = listOfNotNull(search, filters).size
+    val actionsWidth = if (drawn == 0) 0.dp else SearchTarget * drawn + ActionGap * (drawn - 1)
     val overlaid = compact
 
     Box(
@@ -316,7 +322,7 @@ internal fun PageHeader(
                     onScrollToTop = onScrollToTop,
                     actionsInRow = !compact,
                     // The names stop short of the buttons laid over the row's end.
-                    endReserve = if (overlaid) actionsWidth + Space.m else 0.dp,
+                    endReserve = if (overlaid && drawn > 0) actionsWidth + Space.m else 0.dp,
                 )
             }
         }

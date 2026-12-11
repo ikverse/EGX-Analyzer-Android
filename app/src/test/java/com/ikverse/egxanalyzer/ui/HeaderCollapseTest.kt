@@ -172,4 +172,33 @@ class HeaderCollapseTest {
             assertTrue("$where was scrolled past its own start", name.positionInRoot.x >= 0f)
         }
     }
+
+    /**
+     * Reported from the cover screen on 2026-12-11: on Home, which draws neither button, the tab row
+     * still stopped short of where they would have been, and "Analyze" was cut off before an empty
+     * corner. With no buttons the names run to the page's edge.
+     */
+    @Test
+    fun `a page with no buttons gives the tab row the whole width on the cover screen`() {
+        compose.setContent {
+            EgxAnalyzerTheme(themeMode = ThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalWindowWidth provides WindowWidth.COMPACT) {
+                    PageHeader(
+                        destination = AppDestination.HOME,
+                        collapse = { 0f },
+                        search = null,
+                        current = true,
+                        filters = null,
+                        filtered = false,
+                        stocksOnPage = { emptySet() },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        // `boundsInRoot` is clipped by the row, `size` is not: equal means the name is whole.
+        val analyze = compose.onNode(hasText(AppDestination.ANALYZE.label)).fetchSemanticsNode()
+        val shown = analyze.boundsInRoot.width
+        assertTrue("Analyze shows $shown of ${analyze.size.width}", shown >= analyze.size.width - 1f)
+    }
 }
