@@ -166,6 +166,10 @@ enough that taps land seconds late. Cold-boot with `-no-snapshot-load` rather th
   is one answer of unknown length that becomes two or three if it needs correcting. A bar covering
   both would walk backwards on a correction, and `RunningLabel`'s comment used to say — correctly,
   at the time — that any figure claiming to know how far along a run was would be invented.
+  **A run on screen starts with a third stage, `COLLECTING`**, set by `LiveAppState.analyze` from
+  the press while the chats are read from Telegram, uncounted like the writing. Until 2026-12-11 the
+  status waited for that read and the button sat doing nothing visible for seconds. A failed read
+  ends the run as FAILED with Telegram's message rather than sending the earlier load.
 - `data/ConsolidatedParser.kt` — the model's JSON into `ConsolidatedRecommendation`.
 - `model/RecommendationEdit.kt` + `ui/EditCallSheet.kt` — correcting what the model misread off a
   screenshot, as an overlay on the report rather than a rewrite of its answer. See **Correcting a

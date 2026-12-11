@@ -183,6 +183,10 @@ internal fun AnalyzeButton(
  * A run going: what it is doing, how much of the reading is done, how long that should take, the
  * three steps of a run, and the way to stop it.
  *
+ * The first step is the chats being read from Telegram, which is where a run on screen starts. A
+ * run with no progress reported yet is drawn as that step too, so there is one way a run looks in
+ * the moment after the press.
+ *
  * The estimate is the reading's only: it is set at each batch from the pace so far, and the writing
  * is one answer of unknown length, so there is nothing honest to say about it. See [ReadingEstimate].
  */
@@ -195,8 +199,11 @@ internal fun RunningTile(
 ) {
     val p = palette
     val progress = appState.analysisProgress
+    val collecting = progress == null || progress.stage == AnalysisProgress.Stage.COLLECTING
     val reading = progress?.stage == AnalysisProgress.Stage.READING
     val writing = progress?.stage == AnalysisProgress.Stage.WRITING
+    // Only once the read is over: during it this is still the previous load's number.
+    val posts = appState.telegramSources.size.takeIf { !collecting && it > 0 }
     // A clock for the phrase only: the end time is set at each batch, and this counts down to it.
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(reading) {
@@ -213,7 +220,7 @@ internal fun RunningTile(
             when {
                 reading -> "Reading the posts"
                 writing -> "Writing the report"
-                else -> "Starting"
+                else -> "Reading the messages"
             },
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -257,7 +264,10 @@ internal fun RunningTile(
         ) {
             Timeline(
                 listOf(
-                    TimelineStep("Collected the posts · ${appState.telegramSources.size}"),
+                    TimelineStep(
+                        "Reading the messages" + (posts?.let { " · $it" } ?: ""),
+                        tone = if (collecting) StepTone.ACTIVE else StepTone.DONE,
+                    ),
                     TimelineStep(
                         "Reading the pictures and text" +
                             (progress?.takeIf { it.units > 0 }?.let { " · ${it.unitsDone} of ${it.units}" } ?: ""),

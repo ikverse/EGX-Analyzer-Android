@@ -104,4 +104,13 @@ class AnalysisProgressTest {
         // Every unit is done, so the estimate has nothing left to time.
         assertNull(ReadingEstimate.endsAt(java.time.Instant.EPOCH, java.time.Instant.EPOCH.plusSeconds(60), writing.unitsDone, writing.units))
     }
+
+    @Test
+    fun `reading the chats names itself and claims no share`() {
+        // Nothing has been fetched yet, so there is nothing to count. See AnalysisProgress.
+        val collecting = AnalysisProgress(stage = AnalysisProgress.Stage.COLLECTING)
+        assertNull(collecting.fraction)
+        assertEquals("Reading the messages", collecting.line())
+        assertEquals("Reading messages", collecting.badge())
+    }
 }

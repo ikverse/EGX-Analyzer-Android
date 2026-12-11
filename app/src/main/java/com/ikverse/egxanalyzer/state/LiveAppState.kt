@@ -186,6 +186,7 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -193,6 +194,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -4539,16 +4541,44 @@ class LiveAppState(
         // loaded" used to mean the run sent the morning's messages again and never saw anything
         // posted since. Reading Telegram is free, and `priorReads` keeps the cards an earlier run
         // already read from being paid for twice.
-        if (telegramAuthState.step == TelegramAuthStep.READY &&
+        val readsTelegram = telegramAuthState.step == TelegramAuthStep.READY &&
             channels.any(ChannelSelection::selected)
-        ) {
-            syncTelegramSources()
+        // The status before the press, for a run that ends before anything is sent: a refusal
+        // leaves the page as it found it, as it did before the read was shown as part of the run.
+        val before = analysisStatus
+        try {
+            if (readsTelegram) {
+                // The run is on screen from the press. The read takes seconds, and while the
+                // status waited for it the button did nothing anyone could see.
+                analysisStartedAt = Instant.now()
+                analysisProgress = AnalysisProgress(AnalysisProgress.Stage.COLLECTING)
+                analysisStatus = AnalysisStatus.RUNNING
+                val load = syncTelegramSources()
+                // The read catches every exception, Stop's cancellation among them, and returns.
+                // Without this the run would go on into the paid part after Stop.
+                coroutineContext.ensureActive()
+                // A read that failed ends the run: the earlier load may be hours old, and paying
+                // to read stale posts as though they were today's is the worse outcome.
+                if (!load.succeeded) {
+                    analysisStatus = AnalysisStatus.FAILED
+                    analysisMessage = load.message.ifBlank { "Telegram synchronization failed." }
+                    return
+                }
+            }
+            executeRun(
+                plan = screenPlan(),
+                sources = LoadedSources(inputs, telegramTraces, sourceChannelIds),
+                onScreen = true,
+            )
+        } finally {
+            // Still RUNNING here means nothing was sent: a refusal, or an error before the run's
+            // own start. A finished, failed or cancelled run has set its own status.
+            if (analysisStatus == AnalysisStatus.RUNNING) analysisStatus = before
+            analysisStartedAt = null
+            analysisProgress = null
+            readingStartedAt = null
+            analysisReadingEndsAt = null
         }
-        executeRun(
-            plan = screenPlan(),
-            sources = LoadedSources(inputs, telegramTraces, sourceChannelIds),
-            onScreen = true,
-        )
     }
 
     /** What the Analyze screen is currently set to run. */

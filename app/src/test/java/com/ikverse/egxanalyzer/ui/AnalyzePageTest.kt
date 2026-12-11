@@ -177,6 +177,21 @@ class AnalyzePageTest {
     }
 
     @Test
+    fun `from the press, the run says it is reading the messages and counts nothing yet`() {
+        show(running(AnalysisProgress(AnalysisProgress.Stage.COLLECTING)))
+        // The title and the first step both say it.
+        assertTrue(compose.onAllNodesWithText("Reading the messages").fetchSemanticsNodes().size == 2)
+        // The loaded posts are the previous read's until this one ends, so no count is shown.
+        compose.onNodeWithText("Reading the messages · ", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `once the messages are read, the first step carries their count`() {
+        show(running(AnalysisProgress(AnalysisProgress.Stage.READING, batches = 3, images = 24)))
+        compose.onNodeWithText("Reading the messages · ${loaded.size}").assertExists()
+    }
+
+    @Test
     fun `while it writes, there is no estimate`() {
         val writing = AnalysisProgress(AnalysisProgress.Stage.WRITING, batchesDone = 3, batches = 3, imagesDone = 24, images = 24)
         show(running(writing, endsAt = Instant.now().plusSeconds(200)))

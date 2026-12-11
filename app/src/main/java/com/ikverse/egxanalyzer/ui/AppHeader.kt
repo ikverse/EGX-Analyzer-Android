@@ -441,7 +441,7 @@ internal fun RunProgress(
         }
     }
     val fraction = progress?.fraction
-    val line = listOfNotNull(progress?.badge() ?: "Starting", elapsed).joinToString(" · ")
+    val line = listOfNotNull(progress?.badge() ?: "Reading messages", elapsed).joinToString(" · ")
     val still = LocalReduceMotion.current
     val sweep = if (fraction != null || still) 0f else {
         val t = rememberInfiniteTransition(label = "runSweep")

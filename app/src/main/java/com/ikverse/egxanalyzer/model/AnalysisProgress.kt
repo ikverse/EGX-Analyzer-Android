@@ -17,6 +17,10 @@ package com.ikverse.egxanalyzer.model
  * bar for the first and an indeterminate one for the second. A bar that claimed to know how long
  * the writing takes would be the invented figure all over again, and a bar that counted the
  * writing as one step of many would walk backwards the moment a correction was needed.
+ *
+ * **A run on screen starts with a third stage, [Stage.COLLECTING]**, while it reads the chats again
+ * from Telegram. Nothing has been fetched yet, so there is nothing to count, and like the writing
+ * it reports no share. It is free; nothing is sent to the model until it ends.
  */
 data class AnalysisProgress(
     val stage: Stage,
@@ -40,6 +44,9 @@ data class AnalysisProgress(
     val skipped: Int = 0,
 ) {
     enum class Stage {
+        /** Reading the selected chats from Telegram, before anything is sent. Free, and uncounted. */
+        COLLECTING,
+
         /** Sending batches of images and collecting what the model read out of each. */
         READING,
 
@@ -80,6 +87,8 @@ data class AnalysisProgress(
      * what the reader recognises is that their messages go off a handful at a time.
      */
     fun line(): String = when (stage) {
+        Stage.COLLECTING -> "Reading the messages"
+
         Stage.READING ->
             if (images > 0) {
                 "Reading the posts · $imagesDone of $images pictures"
@@ -102,6 +111,7 @@ data class AnalysisProgress(
      * the figure, and the button has one line shared with the elapsed time.
      */
     fun badge(): String = when (stage) {
+        Stage.COLLECTING -> "Reading messages"
         Stage.READING -> "Batch $batch of $batches"
         Stage.WRITING -> if (correction == 0) "Writing" else "Correcting"
     }
