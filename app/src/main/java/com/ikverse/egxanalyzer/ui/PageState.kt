@@ -305,6 +305,26 @@ class PageState {
     internal val analyzePickingDate: MutableState<Boolean> = mutableStateOf(false)
 
     /**
+     * The Read by tile on Analyze, opened to its Provider and Model rows. Closed by default, and
+     * here rather than in a `remember` so a fold made while choosing does not shut it.
+     */
+    internal val analyzeModelOpen: MutableState<Boolean> = mutableStateOf(false)
+
+    /** The provider sheet that tile's Change opens. */
+    internal val analyzePickingProvider: MutableState<Boolean> = mutableStateOf(false)
+
+    /** The model sheet that tile's Change opens. */
+    internal val analyzePickingModel: MutableState<Boolean> = mutableStateOf(false)
+
+    /**
+     * What is typed into that model sheet's filter, and whether it shows every model. Held here
+     * because the sheet is rebuilt on a fold and a `remember` inside it would empty the box. Cleared
+     * by the Change that opens the sheet, so each opening starts fresh.
+     */
+    internal val analyzeModelQuery: MutableState<String> = mutableStateOf("")
+    internal val analyzeModelShowAll: MutableState<Boolean> = mutableStateOf(false)
+
+    /**
      * Whether the reader has waved away the setup card on Analyze.
      *
      * Out here rather than in a `remember` inside the screen, like everything else in this class and

@@ -1,7 +1,12 @@
 package com.ikverse.egxanalyzer.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +41,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ikverse.egxanalyzer.model.AnalysisContentType
@@ -54,6 +63,7 @@ import com.ikverse.egxanalyzer.ui.kit.KitCheckbox
 import com.ikverse.egxanalyzer.ui.kit.KitChip
 import com.ikverse.egxanalyzer.ui.kit.KitTag
 import com.ikverse.egxanalyzer.ui.kit.KitProgress
+import com.ikverse.egxanalyzer.ui.kit.KitRule
 import com.ikverse.egxanalyzer.ui.kit.StepTone
 import com.ikverse.egxanalyzer.ui.kit.Tile
 import com.ikverse.egxanalyzer.ui.kit.TileTone
@@ -476,7 +486,19 @@ internal fun CallsForTile(appState: AppState, onPick: () -> Unit, locked: Boolea
     }
 }
 
-/** The model a run goes to, whether it can read pictures, and the way to change it in Settings. */
+/**
+ * The model a run goes to and whether it can read pictures; pressed, the provider and the model,
+ * each changed from a sheet, without leaving Analyze.
+ *
+ * Closed by default, reading exactly as it did when it was a tile with a button to Settings. Open,
+ * two rows of one shape - label, value in the figure face, a small Change - so the provider and the
+ * model read as a pair. Typing a key and pairing with the PC stay in Settings, and a provider with
+ * neither says so under the rows with the way there.
+ *
+ * Every flag is on `PageState`, so a fold keeps the tile open and a sheet up. A run locks it: drawn
+ * closed and no sheet composed, whatever those flags say, because what a run reads was fixed when it
+ * started.
+ */
 @Composable
 internal fun ModelTile(
     appState: AppState,
@@ -488,7 +510,36 @@ internal fun ModelTile(
     val config = appState.cloudConfiguration
     val info = appState.availableModels.firstOrNull { it.id == config.model }
     val suitability = info?.let { ModelSuitabilityRules.capabilitiesOf(it).suitability }
-    Tile(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = if (locked) 0.6f else 1f }, tone = TileTone.TILE2) {
+    val pages = appState.pages
+    var openSaved by pages.analyzeModelOpen
+    var pickingProvider by pages.analyzePickingProvider
+    var pickingModel by pages.analyzePickingModel
+    val open = openSaved && !locked
+    // Asked for by the press that opens the tile and by nothing else: a fold rebuilds the page with
+    // the tile already open, and scrolling to it then would undo the scroll the fold restored.
+    val reveal = remember { BringIntoViewRequester() }
+    var revealAsked by remember { mutableIntStateOf(0) }
+    LaunchedEffect(revealAsked) {
+        if (revealAsked == 0) return@LaunchedEffect
+        // The rows are still unfolding; a scroll measured now stops short of them.
+        delay(REVEAL_SETTLE_MS)
+        reveal.revealIfOnScreen(appState, AppDestination.ANALYZE)
+    }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(EnterMs, easing = UiEase), label = "modelTileChevron")
+    Tile(
+        modifier = modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(reveal)
+            .graphicsLayer { alpha = if (locked) 0.6f else 1f },
+        tone = TileTone.TILE2,
+        onClick = if (locked) null else {
+            {
+                openSaved = !openSaved
+                if (openSaved) revealAsked++
+            }
+        },
+        onClickLabel = if (locked) null else if (open) "Close" else "Choose provider and model",
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
             Column(Modifier.weight(1f)) {
                 Text("Read by", style = MaterialTheme.typography.titleSmall)
@@ -513,9 +564,108 @@ internal fun ModelTile(
                 }
             }
             if (!locked) {
-                KitButton("Change", onClick = { appState.navigate(AppDestination.SETTINGS) }, kind = ButtonKind.ON_TONE, size = ButtonSize.SMALL)
+                Icon(
+                    Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = turn },
+                )
             }
         }
+        AnimatedVisibility(open, enter = ExpandIn, exit = CollapseOut) {
+            Column(Modifier.padding(top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                KitRule(color = LocalContentColor.current.copy(alpha = 0.2f), thickness = 1.5.dp)
+                TileChoiceRow(
+                    label = "Provider",
+                    value = config.provider.displayName,
+                    action = "Change provider",
+                    onChange = { pickingProvider = true },
+                )
+                TileChoiceRow(
+                    label = "Model",
+                    value = config.model.ifBlank { "No model chosen" },
+                    action = "Change model",
+                    // Two lines: in the half-width column unfolded, one line of
+                    // `meta-llama/Llama-3.3-70B-Instruct` is cut to nothing useful.
+                    maxLines = 2,
+                    onChange = {
+                        pages.analyzeModelQuery.value = ""
+                        pages.analyzeModelShowAll.value = false
+                        pickingModel = true
+                    },
+                )
+                if (!config.hasCredential) {
+                    SetUpInSettings(
+                        if (config.provider.pairs) "Not paired with your PC." else "No API key saved for ${config.provider.displayName}.",
+                    ) {
+                        pages.settingsSection.value = SettingsSection.ANALYSIS
+                        appState.navigate(AppDestination.SETTINGS)
+                    }
+                }
+            }
+        }
+    }
+    if (!locked && pickingProvider) {
+        ProviderPickerSheet(appState, onDismiss = { pickingProvider = false })
+    }
+    if (!locked && pickingModel) {
+        ModelPickerSheet(
+            appState = appState,
+            title = "Analysis model",
+            selected = config.model,
+            requireVision = true,
+            onChoose = {
+                appState.updateModel(it)
+                // Picking a model does not change the key, so this saves the choice without
+                // checking the key again - the same as Settings.
+                appState.persistModelChoice()
+            },
+            onDismiss = { pickingModel = false },
+            queryState = pages.analyzeModelQuery,
+            showAllState = pages.analyzeModelShowAll,
+        )
+    }
+}
+
+/**
+ * One of the open Read by tile's two rows. Both draw their value in the figure face at one size and
+ * weight, so the provider's name and the model's id read as a pair; [action] is what a screen reader
+ * hears for the button, which only says Change.
+ */
+@Composable
+private fun TileChoiceRow(label: String, value: String, action: String, onChange: () -> Unit, maxLines: Int = 1) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = 0.8f))
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = TabularFigures),
+                fontWeight = FontWeight.Bold,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        KitButton(
+            "Change",
+            onClick = onChange,
+            kind = ButtonKind.ON_TONE,
+            size = ButtonSize.SMALL,
+            modifier = Modifier.semantics { contentDescription = action },
+        )
+    }
+}
+
+/** What the provider in use is missing, and the one way from this tile to Settings. */
+@Composable
+private fun SetUpInSettings(missing: String, onOpen: () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text(missing, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Set up in Settings",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            textDecoration = TextDecoration.Underline,
+            modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
+        )
     }
 }
 

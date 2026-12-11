@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,14 +26,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ikverse.egxanalyzer.model.CloudConfiguration
 import com.ikverse.egxanalyzer.model.CloudModelInfo
+import com.ikverse.egxanalyzer.model.CloudProvider
+import com.ikverse.egxanalyzer.model.FoldPosture
 import com.ikverse.egxanalyzer.model.ModelSuitability
 import com.ikverse.egxanalyzer.model.ModelSuitabilityRules
 import com.ikverse.egxanalyzer.model.ModelUsageRecord
@@ -137,10 +143,21 @@ internal fun ModelPickerSheet(
     requireVision: Boolean,
     onChoose: (String) -> Unit,
     onDismiss: () -> Unit,
+    /**
+     * The filter box and the Offered / Show all choice. Held inside the sheet by default; a caller
+     * that keeps the sheet open across a fold hands in state from `PageState`, or the rebuild the
+     * fold causes would empty the box.
+     */
+    queryState: MutableState<String> = remember { mutableStateOf("") },
+    showAllState: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
-    var query by remember { mutableStateOf("") }
-    var showAll by remember { mutableStateOf(false) }
+    var query by queryState
+    var showAll by showAllState
     val typed = query.trim()
+    // In tabletop the sheet rises from the bottom and must stay on the flat half: the list gives up
+    // whatever height would carry the sheet past the crease.
+    val listMax = (LocalFoldPosture.current as? FoldPosture.Tabletop)?.let { tabletopModelListMax(it) }
+        ?: ModelListMaxHeight
     // Read once, here: the tally lives on disk and this sheet draws hundreds of rows.
     LaunchedEffect(Unit) {
         appState.refreshModelUsage()
@@ -206,7 +223,7 @@ internal fun ModelPickerSheet(
             when {
                 matches.isNotEmpty() || (typed.isNotEmpty() && !exactMatch) -> LazyColumn(
                     // Lazy because this is the one list in the app that runs to hundreds of rows.
-                    Modifier.heightIn(max = ModelListMaxHeight),
+                    Modifier.heightIn(max = listMax),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (typed.isNotEmpty() && !exactMatch) {
@@ -298,12 +315,60 @@ private fun modelDetail(model: CloudModelInfo, usage: ModelUsageRecord?): String
     usage?.let { "${formatTokenCount(it.usage.totalTokens)} tokens · ${it.requests} requests" },
 ).joinToString(" · ").takeIf(String::isNotBlank)
 
+/**
+ * The words on the row in use, which is lime in every theme. Navy, the one ink every bright accent
+ * carries. It was `onTileHighlight`, which is the ink for the *night* tile fill - a deep teal - and
+ * so pale mint on lime in the dark theme.
+ */
+internal fun inUseRowInk(p: com.ikverse.egxanalyzer.ui.theme.AppPalette) = p.onTile
+
+/**
+ * The providers a run can go to, in a sheet like the model's: the one in use first and lime, and
+ * under each name what the app knows about reaching it.
+ *
+ * Opened from the Read by tile on Analyze. Settings keeps its own menu, beside the key field it
+ * belongs with.
+ */
+@Composable
+internal fun ProviderPickerSheet(appState: AppState, onDismiss: () -> Unit) {
+    val current = appState.cloudConfiguration.provider
+    // The one in use leads, as it does in the model list; the rest keep the order Settings uses.
+    val providers = remember(current) { CloudProvider.entries.sortedByDescending { it == current } }
+    KitSheet(onDismiss = onDismiss, posture = LocalFoldPosture.current, title = "Provider") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            providers.forEach { provider ->
+                ModelRow(
+                    label = provider.displayName,
+                    detail = providerState(appState, provider),
+                    selected = provider == current,
+                ) {
+                    if (provider != current) appState.selectProvider(provider)
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One line about reaching [provider], or null where the app cannot say.
+ *
+ * Whether a key is saved is known only for the provider in use - the app reads one provider's
+ * settings at a time - so every other key-holding provider shows its name alone rather than a guess.
+ * ClaudeIn's pairing is always known.
+ */
+private fun providerState(appState: AppState, provider: CloudProvider): String? = when {
+    provider.pairs -> if (appState.claudeInPaired != null) "Paired with your PC" else "Not paired with your PC"
+    provider == appState.cloudConfiguration.provider ->
+        if (appState.cloudConfiguration.hasCredential) "Key saved" else "No key saved"
+    else -> null
+}
+
 /** One model in the picker: its id in mono, what it reads and has cost, lime when it is in use. */
 @Composable
 private fun ModelRow(label: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
     val p = palette
-    // On lime the page's ink is pale at night; the lime tile's own ink is dark in every theme.
-    val ink = if (selected) p.onTileHighlight else p.ink
+    val ink = if (selected) inUseRowInk(p) else p.ink
     Row(
         Modifier
             .fillMaxWidth()
@@ -368,3 +433,22 @@ private val ModelQuerySeparators =
 
 /** Tall enough to browse, short enough that the load button stays on screen beneath it. */
 private val ModelListMaxHeight = 360.dp
+
+/** The shortest the list is allowed to get in tabletop: four rows. */
+private val ModelListMinHeight = 120.dp
+
+/**
+ * Everything in the model sheet that is not the list: the handle, the filter box, the count and
+ * Offered / Show all, the load button, the gaps between them and the sheet's foot. **Added up from
+ * the layout, not measured on the Fold**, so it errs high.
+ */
+private val ModelSheetChrome = 260.dp
+
+/** How tall the model list may be so the sheet stays below the crease. */
+@Composable
+private fun tabletopModelListMax(posture: FoldPosture.Tabletop): Dp {
+    val density = LocalDensity.current
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val flatHalf = with(density) { (windowHeight * (1f - posture.hingeEndFraction)).toDp() }
+    return (flatHalf - ModelSheetChrome).coerceIn(ModelListMinHeight, ModelListMaxHeight)
+}

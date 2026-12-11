@@ -4,6 +4,13 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## Unreleased
+
+- **Analyze: choose the provider and the model without leaving the page.** Press the Read by tile to open it, then Change beside the provider or the model. Each opens a sheet. The tile no longer takes you to Settings, except to save a key or pair with your PC.
+- **Fixed: the model in use could hardly be read in the model list at night.** Its words are now dark on the lime row in every theme.
+
+---
+
 ## [5.10.2] — 2026-12-03
 
 - **Fixed: the tab bar jumped back and forth** when you pressed a tab after scrolling the row sideways. It now moves straight to the tab you pressed.

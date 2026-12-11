@@ -105,6 +105,20 @@ class PaletteContrastTest {
     }
 
     /**
+     * The row in use in the model and provider sheets: lime in every theme. Until 2026-12-11 its
+     * words were `onTileHighlight`, which at night is pale mint for the deep teal tile - on lime.
+     */
+    @Test
+    fun `the row in use holds on lime`() {
+        val f = Failures()
+        palettes.forEach { (name, p) ->
+            val fg = com.ikverse.egxanalyzer.ui.inUseRowInk(p)
+            f.check("$name in-use row on highlight (${hex(fg)} on ${hex(p.highlight)})", fg, p.highlight, 4.5, contrast(fg, p.highlight))
+        }
+        f.assertNone()
+    }
+
+    /**
      * The stock sheet's chart tile is not one of the kit's tones: navy in the light theme and the
      * raised card at night, with a lime and a coral that have to read on both.
      */
