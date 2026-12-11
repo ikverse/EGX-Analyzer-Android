@@ -4,10 +4,13 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
-## Unreleased
+## [5.11.0] — 2026-12-11
 
 - **Analyze: choose the provider and the model without leaving the page.** Press the Read by tile to open it, then Change beside the provider or the model. Each opens a sheet. The tile no longer takes you to Settings, except to save a key or pair with your PC.
+- **Analyze: a run shows from the moment you press.** It used to sit for a few seconds while it re-read your Telegram chats. Reading the messages is now the run's first step. If Telegram can't be read, the run stops and says why instead of using the messages loaded earlier.
+- **Settings: the tiles lead with an icon and the part's name**, with its state on one line under it. The grey circle behind each ? is gone.
 - **Fixed: the model in use could hardly be read in the model list at night.** Its words are now dark on the lime row in every theme.
+- **Fixed: on the cover screen, the tab names were cut short on Home and Settings** before an empty corner. They now run to the edge.
 
 ---
 
