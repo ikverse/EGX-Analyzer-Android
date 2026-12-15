@@ -4,6 +4,12 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## [5.11.1] — 2026-12-15
+
+- **Settings › Reader: the provider's address shows under its name**, dimmed, with a pencil beside it. Press the pencil to type a different address, and Done when you are finished. The region choice is there too, for the providers that have one. The address is no longer under Advanced.
+
+---
+
 ## [5.11.0] — 2026-12-11
 
 - **Analyze: choose the provider and the model without leaving the page.** Press the Read by tile to open it, then Change beside the provider or the model. Each opens a sheet. The tile no longer takes you to Settings, except to save a key or pair with your PC.

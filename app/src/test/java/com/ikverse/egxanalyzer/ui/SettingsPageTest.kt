@@ -139,12 +139,35 @@ class SettingsPageTest {
                 key(generation) { SettingsScreen(state) }
             }
         }
-        compose.onNodeWithText("HTTPS API endpoint").assertDoesNotExist()
+        compose.onNodeWithText("Cloud response timeout").assertDoesNotExist()
         compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        compose.onNodeWithText("Cloud response timeout").assertExists()
+        generation++
+        compose.waitForIdle()
+        compose.onNodeWithText("Cloud response timeout").assertExists()
+    }
+
+    @Test
+    fun `the endpoint shows under the provider, and its pencil opens it through a rebuild`() {
+        val state = FakeAppState()
+        state.pages.settingsSection.value = SettingsSection.ANALYSIS
+        var generation by mutableIntStateOf(0)
+        compose.setContent {
+            EgxAnalyzerTheme(themeMode = ThemeMode.LIGHT) {
+                key(generation) { SettingsScreen(state) }
+            }
+        }
+        val endpoint = state.cloudConfiguration.endpoint
+        compose.onNodeWithText(endpoint).performScrollTo().assertExists()
+        compose.onNodeWithText("HTTPS API endpoint").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Edit endpoint").performScrollTo().performClick()
         compose.onNodeWithText("HTTPS API endpoint").assertExists()
         generation++
         compose.waitForIdle()
         compose.onNodeWithText("HTTPS API endpoint").assertExists()
+        compose.onNodeWithText("Done").performScrollTo().performClick()
+        compose.onNodeWithText("HTTPS API endpoint").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Edit endpoint").assertExists()
     }
 
     @Test

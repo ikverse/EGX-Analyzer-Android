@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -913,6 +914,18 @@ private fun ColumnScope.AnalysisPage(appState: AppState) {
                 },
             )
         }
+        // ClaudeIn is reached at the addresses its pairing carries; it has no endpoint to show.
+        if (!appState.cloudConfiguration.provider.pairs) {
+            ProviderEndpoint(appState, onRegions = { endpointMenuOpen = true }) {
+                KitMenu(
+                    expanded = endpointMenuOpen,
+                    onDismiss = { endpointMenuOpen = false },
+                    items = appState.cloudConfiguration.provider.endpointPresets.map { preset ->
+                        MenuItem(preset.displayName) { appState.updateEndpoint(preset.endpoint) }
+                    },
+                )
+            }
+        }
         // A paired PC has no key: its card follows this group instead.
         if (!appState.cloudConfiguration.provider.pairs) {
         KitTextField(
@@ -948,48 +961,14 @@ private fun ColumnScope.AnalysisPage(appState: AppState) {
     }
     if (appState.cloudConfiguration.provider.pairs) ClaudeInPairingCard(appState)
 
-    // What only a careful reader needs, closed until asked for, on PageState so a fold while
-    // editing the endpoint does not shut it.
+    // What only a careful reader needs, closed until asked for, on PageState so a fold does not
+    // shut it. The endpoint itself is under the provider, behind its pencil.
     MoreRow(
         "Advanced",
         appState.pages.settingsAdvancedOpen,
-        summary = "Connection, waiting time, retries and usage",
+        summary = "Reset, waiting time, retries and usage",
     ) {
-        // Wrapped rather than held to one line: an address is longer than the field, and on one
-        // line it was sliced mid-word with nothing to say there was more. An address holds no
-        // spaces or line breaks, so none typed into a field that now takes them is kept.
-        // ClaudeIn is reached at the addresses its pairing carries; it has no endpoint to type.
-        if (!appState.cloudConfiguration.provider.pairs) {
-            KitTextField(
-                value = appState.cloudConfiguration.endpoint,
-                onValueChange = { appState.updateEndpoint(it.filterNot(Char::isWhitespace)) },
-                label = "HTTPS API endpoint",
-                modifier = Modifier.fillMaxWidth(),
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
-                singleLine = false,
-                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            if (appState.cloudConfiguration.provider.endpointPresets.isNotEmpty()) {
-                Box {
-                    KitButton(
-                        "Choose endpoint region",
-                        onClick = { endpointMenuOpen = true },
-                        kind = ButtonKind.SECONDARY,
-                        size = ButtonSize.SMALL,
-                    )
-                    KitMenu(
-                        expanded = endpointMenuOpen,
-                        onDismiss = { endpointMenuOpen = false },
-                        items = appState.cloudConfiguration.provider.endpointPresets.map { preset ->
-                            MenuItem(preset.displayName) { appState.updateEndpoint(preset.endpoint) }
-                        },
-                    )
-                }
-            }
-            KitButton("Reset provider", onClick = { confirmResetProvider = true }, kind = ButtonKind.SECONDARY, size = ButtonSize.SMALL)
-        }
+        KitButton("Reset provider", onClick = { confirmResetProvider = true }, kind = ButtonKind.SECONDARY, size = ButtonSize.SMALL)
         StepperRow(
             label = "Cloud response timeout",
             value = appState.appPreferences.responseTimeoutSeconds,
@@ -1038,7 +1017,53 @@ private fun ColumnScope.AnalysisPage(appState: AppState) {
     }
 }
 
-// ── Reading rules ──────────────────────────────────────────────────────────────────────────────
+/**
+ * The provider's endpoint, under its name: read-only and dimmed, with a pencil that opens it for
+ * typing. Held open on [PageState] so a fold mid-edit keeps the field. [regionMenu] is the region
+ * presets' menu, drawn beside their button so it opens from it.
+ */
+@Composable
+private fun ProviderEndpoint(appState: AppState, onRegions: () -> Unit, regionMenu: @Composable () -> Unit) {
+    var editing by appState.pages.settingsEndpointEditing
+    val endpoint = appState.cloudConfiguration.endpoint
+    if (!editing) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Wrapped rather than cut: an address is longer than the line, and a sliced one says
+            // nothing about what was lost.
+            Text(
+                endpoint.ifBlank { "No endpoint set" },
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = if (endpoint.isBlank()) null else TabularFigures,
+                color = palette.muted,
+                modifier = Modifier.weight(1f),
+            )
+            KitIconButton(Icons.Outlined.Edit, "Edit endpoint", onClick = { editing = true }, size = 36.dp)
+        }
+        return
+    }
+    // An address holds no spaces or line breaks, so none typed is kept.
+    KitTextField(
+        value = endpoint,
+        onValueChange = { appState.updateEndpoint(it.filterNot(Char::isWhitespace)) },
+        label = "HTTPS API endpoint",
+        modifier = Modifier.fillMaxWidth(),
+        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+        singleLine = false,
+        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+        onImeAction = { editing = false },
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        KitButton("Done", onClick = { editing = false }, size = ButtonSize.SMALL)
+        if (appState.cloudConfiguration.provider.endpointPresets.isNotEmpty()) {
+            Box {
+                KitButton("Choose endpoint region", onClick = onRegions, kind = ButtonKind.SECONDARY, size = ButtonSize.SMALL)
+                regionMenu()
+            }
+        }
+    }
+}
+
+// ── Reading rules──────────────────────────────────────────────────────────────────────────────
 
 /**
  * What a run is told to read, in the order a run uses it: what is sent, the wording it keeps and

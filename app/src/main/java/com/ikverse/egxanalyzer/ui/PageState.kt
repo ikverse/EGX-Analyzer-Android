@@ -148,8 +148,11 @@ class PageState {
     /** The part of Settings that is open, or null for the hub. Here so a fold keeps it open. */
     internal val settingsSection: MutableState<SettingsSection?> = mutableStateOf(null)
 
-    /** The Reader page's Advanced row. A fold while editing the endpoint must not shut it. */
+    /** The Reader page's Advanced row. */
     internal val settingsAdvancedOpen: MutableState<Boolean> = mutableStateOf(false)
+
+    /** The provider's endpoint, opened for typing by its pencil. A fold mid-edit must not shut it. */
+    internal val settingsEndpointEditing: MutableState<Boolean> = mutableStateOf(false)
 
     /** The notification explained above the crease on tabletop. */
     internal val settingsNotification: MutableState<NotificationKind> = mutableStateOf(NotificationKind.TRADE)
