@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import androidx.core.content.IntentCompat
 import com.ikverse.egxanalyzer.EgxApplication
 
 /**
@@ -25,8 +26,13 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 // Android asking the user, which is the one thing an app must never do for them.
                 // NEW_TASK because a broadcast has no activity of its own to launch from.
-                val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                    ?: return
+                // IntentCompat, not Intent's own typed getter: that one is API 33, and on the
+                // Android 12 tablet calling it crashed here, so no update ever installed there.
+                val confirm = IntentCompat.getParcelableExtra(
+                    intent,
+                    Intent.EXTRA_INTENT,
+                    Intent::class.java,
+                ) ?: return
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { context.startActivity(confirm) }.onFailure {
                     state?.reportUpdateProblem(

@@ -4,6 +4,13 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
+## [5.11.2] — 2026-12-18
+
+- **Fixed: updates now install on Android 12**, which is what the tablet runs. The app closed the moment Install was pressed, so the tablet had stayed on 5.4.1 since November. A tablet still on an older version needs this one installed by hand; after that it updates itself.
+- **Each release is now one smaller APK, built for arm64 phones only.** The separate x86_64 build, used only by the emulator, is gone.
+
+---
+
 ## [5.11.1] — 2026-12-15
 
 - **Settings › Reader: the provider's address shows under its name**, dimmed, with a pencil beside it. Press the pencil to type a different address, and Done when you are finished. The region choice is there too, for the providers that have one. The address is no longer under Advanced.
