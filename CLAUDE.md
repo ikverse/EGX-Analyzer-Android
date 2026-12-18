@@ -999,17 +999,19 @@ floating bar, this section is what is true now.
   as `01e4d57` (Release 3.6.13) only in the local backup taken before the cut, whose path is in
   `CLAUDE.local.md` — and the seven mutating paths it covered are `sendMessage`,
   `deleteMessages` and `createNewSupergroupChat`, wherever they are called from.
-- **`-PabiSplits` is passed by CI and nowhere else.** The ABI split is off by default on purpose:
-  enabled everywhere, an ordinary `assembleDebug` would stop producing `app-debug.apk` and start
-  producing one file per architecture, breaking the install command above and the CI artifact. To
-  reproduce what a release ships, pass the flag by hand.
+- **One APK, arm64 only, since 2026-12-18.** `abiFilters` in `defaultConfig` keeps every build,
+  debug and release, to `arm64-v8a`, and a release publishes one `egx-analyzer-<version>.apk`. CI
+  used to split the release into arm64 and x86_64 APKs with `-PabiSplits`; the owner asked for one
+  file, and the x86_64 one only ever served the emulator. **The x86_64 emulator can no longer
+  install this app**, so the emulator notes above describe a tool that no longer runs it.
+  `preferredApkName` still reads an architecture-named release, so it stays as it is.
 
 ### R8, and the 50 MB of icons nobody draws
 
 Release builds have been minified since 2026-09-12. The arm64 APK — the one every real phone here
 downloads, and downloads again on every update — went from **81.3 MB to 31.4 MB**, which is 61% of
-it gone. Measured, not estimated: build `:app:assembleRelease -PabiSplits` with the flag either way
-and compare.
+it gone. Measured, not estimated: build `:app:assembleRelease` with minification either way and
+compare.
 
 - **It is one dependency.** `material-icons-extended` is a 36 MB artifact that ships every Material
   icon as generated code, and this app draws a few dozen of them. The library is built on the

@@ -96,6 +96,15 @@ android {
         // Absent, the tablet simply cannot connect Drive; nothing else changes.
         buildConfigField("String", "GOOGLE_DEVICE_CLIENT_ID", "\"${googleDeviceClientId}\"")
         buildConfigField("String", "GOOGLE_DEVICE_CLIENT_SECRET", "\"${googleDeviceClientSecret}\"")
+
+        // One APK, arm64 only, in every build. Most of this app's size is TDLib's native libraries,
+        // and both devices it runs on (the Fold and the tablet) are arm64 - carrying the other
+        // architectures made every over-the-air update a 134MB download. Until 2026-12-18 CI split
+        // the release into an arm64 and an x86_64 APK; the x86_64 one was only ever for the
+        // emulator, which was dropped with it, so the emulator cannot install this app any more.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -107,33 +116,6 @@ android {
                 // Nearly always the same as the store's, and one setting fewer to get wrong.
                 keyPassword = buildSetting("EGX_KEY_PASSWORD") ?: releaseKeystorePassword
             }
-        }
-    }
-
-    /**
-     * One APK per architecture, and a universal one beside them.
-     *
-     * Most of this app's size is TDLib's native libraries, and a phone has no use for the ones
-     * built for other chips - carrying all four made every over-the-air update a 134MB download.
-     * They are one version, one build and one signature; only the libraries inside differ.
-     *
-     * Off unless CI asks for it, which is the whole point of the flag. Enabled everywhere, the
-     * ordinary debug build would stop producing `app-debug.apk` and start producing one file per
-     * architecture, breaking the install command and the artifact this repository documents.
-     */
-    splits {
-        abi {
-            isEnable = project.hasProperty("abiSplits")
-            reset()
-            // The two devices here are arm64; x86_64 is the emulator. armeabi-v7a is not built -
-            // nothing this app runs on is 32-bit.
-            include("arm64-v8a", "x86_64")
-            // No universal APK. It was 134MB of an upload that carries 145MB of APKs anyone would
-            // actually install, and it made every release wait on a file for devices that do not
-            // exist here. The cost is that a device which is neither of the two above is told there
-            // is no update - which is true, since there would be nothing it could install. The
-            // fallback in preferredApkName stays, so a release that does carry one still works.
-            isUniversalApk = false
         }
     }
 

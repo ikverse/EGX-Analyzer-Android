@@ -112,8 +112,7 @@ jobs:
           fi
           printf '%s' "$EGX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/egx-release.jks"
 
-      # -PabiSplits is what turns on one APK per architecture; without it this builds the single
-      # APK every other build here produces. See the splits block in app/build.gradle.kts.
+      # One APK, arm64 only - the abiFilters in app/build.gradle.kts. There is no split any more.
       - name: Assemble release
         env:
           EGX_KEYSTORE_FILE: ${{ runner.temp }}/egx-release.jks
@@ -130,7 +129,7 @@ jobs:
           GOOGLE_DEVICE_CLIENT_ID: ${{ secrets.GOOGLE_DEVICE_CLIENT_ID }}
           GOOGLE_DEVICE_CLIENT_SECRET: ${{ secrets.GOOGLE_DEVICE_CLIENT_SECRET }}
         run: |
-          ./gradlew :app:assembleRelease -PabiSplits --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
       # A release that cannot sign in to Telegram does nothing this app is for, and the failure only
       # surfaces on a phone after an install. Cheaper to refuse the release than to publish one.
@@ -178,20 +177,13 @@ jobs:
             exit 1
           fi
 
-      # Named for the version and the architecture, because those names are what the app matches
-      # against its own device and what a person picks from when installing by hand.
-      - name: Name the APKs for their version
+      # Named for the version alone. The app's updater takes an APK named for no architecture as
+      # the one to install (preferredApkName), so devices on a split release move onto this one.
+      - name: Name the APK for its version
         run: |
           version="${GITHUB_REF_NAME#v}"
           cd app/build/outputs/apk/release
-          # Whatever the split produced, rather than a list that has to be kept in step with
-          # build.gradle.kts - a name in this loop that the build no longer makes fails the release
-          # at its last step, with the APKs built and nothing published.
-          for apk in app-*-release.apk; do
-            abi="${apk#app-}"
-            abi="${abi%-release.apk}"
-            mv "$apk" "egx-analyzer-$version-$abi.apk"
-          done
+          mv app-release.apk "egx-analyzer-$version.apk"
           ls -la
 
       - name: Publish the release
