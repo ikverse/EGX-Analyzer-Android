@@ -169,6 +169,9 @@ class PageState {
     internal val resultsHiddenGroups: MutableState<Set<com.ikverse.egxanalyzer.model.CallGroup>> =
         mutableStateOf(emptySet())
 
+    /** The open report's T+1 chip: only calls named T+1, on top of whatever the status chips hide. */
+    internal val resultsTPlusOneOnly: MutableState<Boolean> = mutableStateOf(false)
+
     /**
      * Calls corrected while a chip was narrowing the report, by `(originalStockCode, parseIndex)`.
      * The groups are fixed, so a call re-dated into a hidden group would otherwise vanish under the
@@ -202,6 +205,7 @@ class PageState {
     fun openReport(id: Long?) {
         if (openResultId.value != id) {
             resultsHiddenGroups.value = emptySet()
+            resultsTPlusOneOnly.value = false
             resultsKeptVisible.value = emptySet()
             resultsOpenCall.value = null
             resultsSelectedCall.value = null

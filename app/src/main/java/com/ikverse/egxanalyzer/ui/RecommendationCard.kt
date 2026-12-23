@@ -179,10 +179,10 @@ private fun CallLine(
             } else {
                 PriceLadder(point, Modifier.padding(top = Space.s), reached = close, compact = true)
                 Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
-                    LevelFigure("Stop", formatPrice(point.stopLoss), palette.loss, Modifier.weight(1f))
+                    LevelFigure("Stop", formatPrice(point.stopLoss), palette.loss, Modifier.weight(1f), fromEntry(point, point.stopLoss))
                     LevelFigure("Entry", entryText(point), palette.ink, Modifier.weight(EntryShare))
-                    LevelFigure("Target 1", formatPrice(point.target1), palette.gain, Modifier.weight(1f))
-                    LevelFigure("Target 2", formatPrice(point.target2), palette.gain, Modifier.weight(1f))
+                    LevelFigure("Target 1", formatPrice(point.target1), palette.gain, Modifier.weight(1f), fromEntry(point, point.target1))
+                    LevelFigure("Target 2", formatPrice(point.target2), palette.gain, Modifier.weight(1f), fromEntry(point, point.target2))
                 }
             }
         }
@@ -195,9 +195,18 @@ private fun CallLine(
 /** The entry is a band, two prices and a dash, so its column is wider than the single prices'. */
 private const val EntryShare = 1.8f
 
-/** One level of a call as a number under its name. */
+/**
+ * One level of a call as a number under its name, and under that how far it is from the entry,
+ * the same figure the wide table prints. Left out where there is nothing to measure.
+ */
 @Composable
-private fun LevelFigure(label: String, value: String, tone: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun LevelFigure(
+    label: String,
+    value: String,
+    tone: androidx.compose.ui.graphics.Color,
+    modifier: Modifier,
+    fromEntry: Double? = null,
+) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1)
         Text(
@@ -207,6 +216,15 @@ private fun LevelFigure(label: String, value: String, tone: androidx.compose.ui.
             maxLines = 1,
             softWrap = false,
         )
+        if (fromEntry != null) {
+            Text(
+                formatPercent(fromEntry),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = TabularFigures),
+                color = tone,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

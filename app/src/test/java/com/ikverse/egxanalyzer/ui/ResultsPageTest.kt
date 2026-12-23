@@ -260,6 +260,87 @@ class ResultsPageTest {
     }
 
     @Test
+    fun `on the phone each level says how far it is from the entry`() {
+        openRun()
+        // Against the middle of the 10 - 10.2 band: stop 9.5, targets 11 and 12.
+        listOf("-5.9%", "+8.9%", "+18.8%").forEach {
+            assertEquals(it, 2, compose.onAllNodesWithText(it).fetchSemanticsNodes().size)
+        }
+    }
+
+    @Test
+    fun `a call with no entry says no distance from it`() {
+        val bare = stock("COMI", 0).let { stock ->
+            stock.copy(dataPoints = stock.dataPoints.map { it.copy(buyPriceLow = null, buyPriceHigh = null) })
+        }
+        openRun(state = FakeAppState(savedResults = listOf(run.copy(result = run.result.copy(consolidated = listOf(bare))))))
+        compose.onNodeWithText("Target 2").assertExists()
+        compose.onNodeWithText("%", substring = true).assertDoesNotExist()
+    }
+
+    /** COMI named T+1 and running; ABUK an ordinary call, stopped. */
+    private fun tPlusOneState() = FakeAppState(
+        savedResults = listOf(
+            run.copy(
+                result = run.result.copy(
+                    consolidated = listOf(
+                        stock("COMI", 0).let { stock ->
+                            stock.copy(dataPoints = stock.dataPoints.map { it.copy(effectiveDateBasis = "t_plus_1") })
+                        },
+                        stock("ABUK", 1),
+                    ),
+                ),
+            ),
+        ),
+        performance = mixed,
+    )
+
+    @Test
+    fun `the T+1 chip shows only T+1 calls, and a second press or All puts the rest back`() {
+        openRun(state = tPlusOneState())
+        compose.onNodeWithText("T+1 1").performClick()
+        compose.onNodeWithText("COMI").assertExists()
+        compose.onNodeWithText("ABUK").assertDoesNotExist()
+        // A chip that is on carries a tick.
+        compose.onNodeWithText("✓ T+1 1").performClick()
+        compose.onNodeWithText("ABUK").assertExists()
+        compose.onNodeWithText("T+1 1").performClick()
+        compose.onNodeWithText("All").performClick()
+        compose.onNodeWithText("ABUK").assertExists()
+    }
+
+    @Test
+    fun `the T+1 chip narrows on top of a status chip`() {
+        openRun(state = tPlusOneState())
+        compose.onNodeWithText("T+1 1").performClick()
+        compose.onNodeWithText("Running 1").performClick()
+        compose.onNodeWithText("COMI").assertExists()
+        compose.onNodeWithText("✓ Running 1").performClick()
+        compose.onNodeWithText("Stopped 1").performClick()
+        // The stopped call is not a T+1 one, so the two together match nothing.
+        compose.onNodeWithText("COMI").assertDoesNotExist()
+        compose.onNodeWithText("ABUK").assertDoesNotExist()
+        compose.onNodeWithText("Nothing in this report matches those filters.").assertExists()
+    }
+
+    @Test
+    fun `on tabletop the T+1 chip narrows the call keys`() {
+        openRun(FoldPosture.Tabletop(0.5f, 0.52f), tPlusOneState())
+        compose.onNodeWithText("T+1 1").performScrollTo().performClick()
+        compose.onNodeWithText("✓ ● COMI").assertExists()
+        compose.onNodeWithText("● ABUK").assertDoesNotExist()
+        compose.onNodeWithText("Stopped 1").performScrollTo().performClick()
+        compose.onNodeWithText("● COMI", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Nothing in this report matches those filters.").assertExists()
+    }
+
+    @Test
+    fun `a report with no T+1 call offers no T+1 chip`() {
+        openRun()
+        compose.onNodeWithText("T+1", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `holding a call card opens its menu`() {
         openRun()
         compose.onNodeWithText("Running").performTouchInput { longClick() }

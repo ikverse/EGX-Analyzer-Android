@@ -987,12 +987,17 @@ private fun OpenReport(
     }
     val byAnchor = remember(calls) { calls.associateBy { it.anchor } }
     var hidden by pages.resultsHiddenGroups
+    var tPlusOneOnly by pages.resultsTPlusOneOnly
     var kept by pages.resultsKeptVisible
     // The page's stock filter still narrows the report, read straight off the page.
     val stockFilter by pages.resultsStock
     val wanted = remember(stockFilter) { StockSearch.query(stockFilter) }
-    val shownCalls = calls.filter { (it.group !in hidden || it.anchor in kept) && it.stock.matches(wanted) }
+    val shownCalls = calls.filter { call ->
+        val chosen = call.group !in hidden && (!tPlusOneOnly || call.point.isTPlusOne)
+        (chosen || call.anchor in kept) && call.stock.matches(wanted)
+    }
     val counts = remember(calls) { calls.groupingBy { it.group }.eachCount() }
+    val tPlusOneCount = remember(calls) { calls.count { it.point.isTPlusOne } }
     val latestFor = { code: String -> report.latestPrices[Scoring.normalizeTicker(code)] }
     val outcomes = remember(saved, report) { runOutcomes(saved, report) }
     // Positions rather than occurrences, and deliberately not remembered - recording a trade has to
@@ -1034,7 +1039,7 @@ private fun OpenReport(
             CallAction.FIX to MenuItem("Fix a wrong number") {
                 // A chip narrowing the report could hide the call the moment it is corrected into
                 // another group, so it is kept on screen until a chip is pressed again.
-                if (hidden.isNotEmpty()) kept = kept + call.anchor
+                if (hidden.isNotEmpty() || tPlusOneOnly) kept = kept + call.anchor
                 editing = call.anchor
             },
         )
@@ -1061,7 +1066,31 @@ private fun OpenReport(
     }
     val onAllGroups = {
         hidden = emptySet()
+        tPlusOneOnly = false
         kept = emptySet()
+    }
+
+    @Composable
+    fun chips() {
+        StatusChips(
+            counts = counts,
+            hidden = hidden,
+            onToggle = onToggleGroup,
+            onAll = onAllGroups,
+            tPlusOneCount = tPlusOneCount,
+            tPlusOneOnly = tPlusOneOnly,
+            onToggleTPlusOne = {
+                tPlusOneOnly = !tPlusOneOnly
+                kept = emptySet()
+            },
+        )
+        if (shownCalls.isEmpty()) {
+            Text(
+                "Nothing in this report matches those filters.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.muted,
+            )
+        }
     }
 
     @Composable
@@ -1125,14 +1154,7 @@ private fun OpenReport(
     // What narrows and orders the calls.
     @Composable
     fun controls() {
-        StatusChips(counts, hidden, onToggleGroup, onAllGroups)
-        if (shownCalls.isEmpty()) {
-            Text(
-                "Nothing in this report matches those filters.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.muted,
-            )
-        }
+        chips()
         if (stocks.size > 1) SortRow(stocks.size, sort) { sort = it }
     }
 
@@ -1165,12 +1187,9 @@ private fun OpenReport(
         if (layout == ReportLayout.TABLETOP && !legacy) {
             TabletopReport(
                 appState = appState,
-                calls = shownCalls.ifEmpty { calls },
+                calls = shownCalls,
                 latestFor = latestFor,
-                counts = counts,
-                hidden = hidden,
-                onToggleGroup = onToggleGroup,
-                onAllGroups = onAllGroups,
+                chips = { chips() },
                 bar = { bar() },
                 actions = ::actions,
             )
@@ -1535,6 +1554,10 @@ private fun bestSoFar(calls: List<ReportCall>, latestFor: (String) -> LatestPric
 /**
  * The chips that narrow a report to one kind of call. `All` leads and is selected while nothing is
  * hidden; a chip is drawn only where there is a call in it, so a report never offers an empty one.
+ *
+ * `T+1` is not a status - a T+1 call is running, reached or stopped like any other - so it narrows
+ * on top of the status chips instead of being one of them. It stays drawn while it is on, even if
+ * a correction has just left the report without a T+1 call, so it can always be switched off.
  */
 @Composable
 private fun StatusChips(
@@ -1542,17 +1565,23 @@ private fun StatusChips(
     hidden: Set<CallGroup>,
     onToggle: (CallGroup) -> Unit,
     onAll: () -> Unit,
+    tPlusOneCount: Int,
+    tPlusOneOnly: Boolean,
+    onToggleTPlusOne: () -> Unit,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        KitChip("All", selected = hidden.isEmpty(), onClick = onAll)
+        KitChip("All", selected = hidden.isEmpty() && !tPlusOneOnly, onClick = onAll)
         ChipGroups.forEach { (group, word) ->
             val count = counts[group] ?: 0
             if (count > 0) {
                 KitChip("$word $count", selected = hidden.isNotEmpty() && group !in hidden, onClick = { onToggle(group) })
             }
+        }
+        if (tPlusOneCount > 0 || tPlusOneOnly) {
+            KitChip("T+1 $tPlusOneCount", selected = tPlusOneOnly, onClick = onToggleTPlusOne)
         }
     }
 }
@@ -1567,10 +1596,7 @@ private fun TabletopReport(
     appState: AppState,
     calls: List<ReportCall>,
     latestFor: (String) -> LatestPrice?,
-    counts: Map<CallGroup, Int>,
-    hidden: Set<CallGroup>,
-    onToggleGroup: (CallGroup) -> Unit,
-    onAllGroups: () -> Unit,
+    chips: @Composable () -> Unit,
     bar: @Composable () -> Unit,
     actions: (ReportCall) -> List<Pair<CallAction, MenuItem>>,
 ) {
@@ -1590,7 +1616,7 @@ private fun TabletopReport(
             )
         }
     }
-    StatusChips(counts, hidden, onToggleGroup, onAllGroups)
+    chips()
     CallKeys(calls, current?.anchor, latestFor) { selected = it }
     current?.let { call ->
         FlowRow(
