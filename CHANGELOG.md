@@ -4,7 +4,7 @@ All notable changes from 3.6 onwards. Earlier history is in `git log`.
 
 ---
 
-## [5.12.0] — 2026-12-23
+## [5.12.1] — 2026-12-23
 
 - **Results, on the phone: Stop, Target 1 and Target 2 each say how far they are from the entry**, as a percentage under the price, the way the wide table already does.
 - **Results: a T+1 chip in an open report** shows only the calls named T+1. It works together with the status chips, All clears it, and it is there only when the report has a T+1 call.

@@ -273,7 +273,13 @@ class ResultsPageTest {
         val bare = stock("COMI", 0).let { stock ->
             stock.copy(dataPoints = stock.dataPoints.map { it.copy(buyPriceLow = null, buyPriceHigh = null) })
         }
-        openRun(state = FakeAppState(savedResults = listOf(run.copy(result = run.result.copy(consolidated = listOf(bare))))))
+        // No price tape: it is drawn while the exchange is open, and its moves are percentages too.
+        openRun(
+            state = FakeAppState(
+                savedResults = listOf(run.copy(result = run.result.copy(consolidated = listOf(bare)))),
+                tapeQuotes = emptyList(),
+            ),
+        )
         compose.onNodeWithText("Target 2").assertExists()
         compose.onNodeWithText("%", substring = true).assertDoesNotExist()
     }
